@@ -66,6 +66,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ipa", type=Path)
     parser.add_argument("--lua", default="lua")
+    parser.add_argument("--native", type=Path, help="optional guest bridge compiled for this host")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -93,6 +94,11 @@ def main():
             inputs += b"".join(resumed.initial_messages)
         replies.write_bytes(inputs)
         subprocess.run([*lua, replies, "guest"], check=True)
+        if args.native:
+            from native_guest import run
+            replies.write_bytes(run(args.native, folder))
+            print("Verifying output of the host C bridge", flush=True)
+            subprocess.run([*lua, replies, "guest"], check=True)
 
 
 if __name__ == "__main__":

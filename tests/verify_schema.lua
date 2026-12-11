@@ -18,7 +18,7 @@ local send = client:attach(c2s)
 local requests = {
     send("req_loaddata", nil, 10),
     send("req_heartbeat", nil, 11),
-    send("req_upgrade_building", {bid=301, use_diamond=true, qid=7}, 12),
+    send("req_upgrade_building", {bid=301, use_diamond=false, qid=1}, 12),
     send("req_loaddata", nil, 13),
 }
 if arg[3] == "generate" then
@@ -54,6 +54,12 @@ local function world(level, session)
     for i, row in ipairs(resources) do
         assert(row.id == 100+i and row.count == 999999999)
     end
+    assert(not next(next_message("REQUEST", "notify_hero_init").data))
+    local queue = next_message("REQUEST", "notify_queue_info").queue_map[1]
+    assert(queue.base.qtype == 1 and queue.status == 1 and queue.total_time == 0)
+    local residents = next_message("REQUEST", "notify_survivor_info")
+    assert(not next(residents.survivor_list) and residents.riot_data.start_time == 0)
+    assert(residents.guide_selected == false and not next(residents.num_map))
     local buildings = next_message("REQUEST", "notify_shelter_info").building_info
     assert(buildings[301].base.lv == level)
     assert(buildings[302].base.lv == 1)
@@ -64,13 +70,13 @@ local guest = arg[4] == "guest"
 world(1, not guest and 10)
 if not guest then assert(next_message("RESPONSE", 11).time > 0) end
 local result = next_message("RESPONSE", 12)
-assert(result.code == 0 and result.qid == 7 and result.expert_reduce_time == 0)
+assert(result.code == 0 and result.qid == 1 and result.expert_reduce_time == 0)
 local done = next_message("REQUEST", "notify_building_upgrade_finish")
 assert(done.bid == 301 and done.lv == 2)
 world(2, not guest and 13)
 assert(pos == #data + 1)
 if guest then
-    print("PASS: in-process guest, 16 messages across a restart, level 1 -> 2, five unchanged balances")
+    print("PASS: in-process guest, 22 messages across a restart, level 1 -> 2, five unchanged balances")
 else
-    print("PASS: TCP, 4 requests, 19 replies/notifications, level 1 -> 2, five unchanged balances")
+    print("PASS: TCP, 4 requests, 25 replies/notifications, level 1 -> 2, five unchanged balances")
 end

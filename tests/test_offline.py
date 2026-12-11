@@ -9,7 +9,7 @@ from offline.server import LocalSession, WorldServer, BALANCE
 
 
 # Encoded by cloudwu/sproto using the user's 1.14.28 source schemas.
-SCENARIO = bytes.fromhex("000415022c16 000415022e18 000b5d021e151a03175c020410 000415022c1c")
+SCENARIO = bytes.fromhex("000415022c16 000415022e18 000b5d021e151a03175c020204 000415022c1c")
 
 
 def frames(data):
@@ -39,11 +39,11 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "test.sqlite3"
             result = list(frames(roundtrip(SCENARIO, path)))
-            self.assertEqual(len(result), 19)
-            self.assertEqual(result[5], result[16])
+            self.assertEqual(len(result), 25)
+            self.assertEqual(result[5], result[19])
             self.assertIn(BALANCE.to_bytes(4, "little"), wire.unpack(result[5]))
-            self.assertNotEqual(result[6], result[17])
-            self.assertEqual(list(frames(roundtrip(SCENARIO[:6], path)))[6], result[17])
+            self.assertNotEqual(result[9], result[23])
+            self.assertEqual(list(frames(roundtrip(SCENARIO[:6], path)))[9], result[23])
 
     def test_reject_before_load_and_ignore_duplicate(self):
         load, _, upgrade, _ = list(frames(SCENARIO))

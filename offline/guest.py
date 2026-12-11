@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
 
-from .server import LocalSession, initialize
+from .world import LocalSession, initialize
 
 
 @dataclass(frozen=True)

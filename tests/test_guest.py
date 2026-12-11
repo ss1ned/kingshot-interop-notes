@@ -17,10 +17,10 @@ class GuestTests(unittest.TestCase):
             with open_guest(folder, "Гость") as guest:
                 identity = guest.profile_id
                 before = guest.initial_messages
-                self.assertEqual(len(before), 7)
+                self.assertEqual(len(before), 10)
                 self.assertIn("Гость".encode(), wire.unpack(before[1][2:]))
                 self.assertNotIn(identity.encode(), b"".join(before))
-                request = wire.frame({0: 2702, 1: 12}, {0: 301, 1: 1, 2: 7})
+                request = wire.frame({0: 2702, 1: 12}, {0: 301, 1: 0, 2: 1})
                 guest.session.exchange(request[2:])
                 after = guest.session.enter_world()
                 self.assertNotEqual(before[-1], after[-1])
