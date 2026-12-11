@@ -1,6 +1,6 @@
 """In-process world model shared by the guest bridge and TCP test service."""
+import os
 import time
-from uuid import uuid4
 
 from . import wire
 
@@ -21,7 +21,8 @@ def initialize(db, nickname="Offline"):
     db.execute("""CREATE TABLE IF NOT EXISTS guest(
         world_id INTEGER PRIMARY KEY CHECK(world_id = 1),
         profile_id TEXT NOT NULL, nickname TEXT NOT NULL)""")
-    db.execute("INSERT OR IGNORE INTO guest VALUES(1, ?, ?)", (uuid4().hex, nickname))
+    # A private local ID needs no platform discovery or UIKit at startup.
+    db.execute("INSERT OR IGNORE INTO guest VALUES(1, ?, ?)", (os.urandom(16).hex(), nickname))
     db.commit()
 
 

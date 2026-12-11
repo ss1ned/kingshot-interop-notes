@@ -16,6 +16,7 @@ class GuestTests(unittest.TestCase):
                 patch("socket.getaddrinfo", side_effect=AssertionError("DNS lookup")):
             with open_guest(folder, "Гость") as guest:
                 identity = guest.profile_id
+                self.assertRegex(identity, r"^[0-9a-f]{32}$")
                 before = guest.initial_messages
                 self.assertEqual(len(before), 10)
                 self.assertIn("Гость".encode(), wire.unpack(before[1][2:]))
