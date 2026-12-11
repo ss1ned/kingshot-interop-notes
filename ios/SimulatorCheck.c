@@ -31,6 +31,7 @@ static int emit(FILE *file, const unsigned char *p, size_t n, unsigned count) {
 
 int main(int argc, char **argv) {
     if (argc != 8) return 2;
+    fprintf(stderr, "Starting isolated CPython on simulator\n");
     PyPreConfig pre;
     PyPreConfig_InitIsolatedConfig(&pre);
     pre.utf8_mode = 1;
@@ -48,6 +49,8 @@ int main(int argc, char **argv) {
     PyConfig_Clear(&cfg);
     if (PyRun_SimpleString(
         "import sys\n"
+        "sys.stderr = open(2, 'w', encoding='utf-8', closefd=False, buffering=1)\n"
+        "sys.stdout = open(1, 'w', encoding='utf-8', closefd=False, buffering=1)\n"
         "assert sys.platform == 'ios', sys.platform\n"
         "def no_network(event, args):\n"
         "    if event.startswith('socket.'): raise RuntimeError('unexpected socket')\n"

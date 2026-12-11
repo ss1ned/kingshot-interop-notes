@@ -55,10 +55,20 @@ print(udid)
 PY
 )
 trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true' EXIT
-xcrun simctl bootstatus "$device" -b
+if xcrun simctl bootstatus "$device" -b; then
+    echo "Simulator boot complete"
+else
+    rc=$?
+    # A fresh simulator can report a migration error while already booted.
+    # Only continue on this specific status and verify the device state.
+    if [ "$rc" -ne 3 ]; then exit "$rc"; fi
+    echo "Checking simulator after initial data migration failed"
+    xcrun simctl list devices booted | grep -F "($device) (Booted)"
+fi
 sim="$support/ios-arm64_x86_64-simulator/lib-arm64/python3.13"
 test -d "$sim/lib-dynload"
 test -d "$support/lib/python3.13/encodings"
+echo "Running GuestWorld simulator executable"
 xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
     "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
     "$build/test-save" "$build/guest-test.bin"
