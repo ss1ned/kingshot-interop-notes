@@ -4,6 +4,7 @@ import socketserver
 import time
 from pathlib import Path
 import sqlite3
+from uuid import uuid4
 
 from . import wire
 
@@ -13,11 +14,17 @@ BUILDINGS = (301, 302, 303, 304, 305, 306)
 LEVEL_LIMIT = 30
 
 
-def initialize(db):
+def initialize(db, nickname="Offline"):
+    if not nickname.strip() or len(nickname) > 24 or not nickname.isprintable():
+        raise ValueError("Expected a printable nickname of 1 to 24 characters")
     db.execute("CREATE TABLE IF NOT EXISTS buildings(bid INTEGER PRIMARY KEY, level INTEGER NOT NULL)")
     db.executemany("INSERT OR IGNORE INTO buildings VALUES (?, 1)", [(i,) for i in BUILDINGS])
     db.execute("CREATE TABLE IF NOT EXISTS world(id INTEGER PRIMARY KEY, created INTEGER NOT NULL)")
     db.execute("INSERT OR IGNORE INTO world VALUES(1, ?)", (int(time.time()),))
+    db.execute("""CREATE TABLE IF NOT EXISTS guest(
+        world_id INTEGER PRIMARY KEY CHECK(world_id = 1),
+        profile_id TEXT NOT NULL, nickname TEXT NOT NULL)""")
+    db.execute("INSERT OR IGNORE INTO guest VALUES(1, ?, ?)", (uuid4().hex, nickname))
     db.commit()
 
 
@@ -31,11 +38,12 @@ def response(session, fields):
 
 def snapshot(db, now):
     created, = db.execute("SELECT created FROM world WHERE id=1").fetchone()
+    nickname, = db.execute("SELECT nickname FROM guest WHERE world_id=1").fetchone()
     yield notify(33, {0: created, 1: now, 2: 0, 3: created, 4: now - now % 86400, 5: 0, 6: 0})
     town_level, = db.execute("SELECT level FROM buildings WHERE bid=301").fetchone()
     # Entirely synthetic single-player identity. No account or device data.
     yield notify(1010, {
-        0: b"Offline", 1: 1, 2: 0, 3: 1, 4: 0, 5: 1, 6: False, 7: 1, 8: created,
+        0: nickname.encode("utf-8"), 1: 1, 2: 0, 3: 1, 4: 0, 5: 1, 6: False, 7: 1, 8: created,
         9: 0, 10: b"", 11: 1, 12: b"", 13: 0, 14: town_level, 15: b"", 16: 1,
         17: created, 18: 0, 19: 0, 20: 0, 21: 0, 22: 0, 23: 0, 24: False,
         25: False, 26: 0, 27: 1, 28: 0, 29: b"", 32: wire.message({0: 0, 1: b""}),
@@ -60,15 +68,17 @@ class LocalSession:
         self.loaded = False
         self.last_upgrade = None
 
+    def enter_world(self):
+        notifications = tuple(snapshot(self.db, int(time.time())))
+        self.loaded = True
+        return notifications
+
     def exchange(self, payload):
         method, session, args = wire.request(payload)
-        now = int(time.time())
         if method == 22:
-            return response(session, {1: now})
+            return response(session, {1: int(time.time())})
         if method == 21:
-            result = b"".join(snapshot(self.db, now)) + response(session, {0: 0})
-            self.loaded = True
-            return result
+            return b"".join(self.enter_world()) + response(session, {0: 0})
         if not self.loaded:
             raise ValueError("load the world first")
         bid, queue = args[0], args.get(2, 0)

@@ -13,7 +13,8 @@ import lz4.block
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from test_offline import SCENARIO, roundtrip
+from test_offline import SCENARIO, roundtrip, frames
+from offline.guest import open_guest
 
 BUNDLE = "Payload/kingshot.app/Data/Raw/data/luapackage_64_764ecf85f63db643a2ec8f0ab61a4028.unity3d"
 BUNDLE_HASH = "216a654af687132211b1a0040be8cb0ee62f27ec635666eaaf51b00f6ba2ae9b"
@@ -80,6 +81,18 @@ def main():
             raise ValueError("Reference client generated unexpected requests")
         replies.write_bytes(roundtrip(payload, ":memory:"))
         subprocess.run([*lua, replies], check=True)
+
+        # The embedded test starts from a local save and never performs online login.
+        _, _, upgrade, _ = frames(payload)
+        with open_guest(folder) as first:
+            inputs = b"".join(first.initial_messages)
+            inputs += first.session.exchange(upgrade)
+        with open_guest(folder) as resumed:
+            if first.profile_id != resumed.profile_id:
+                raise ValueError("Guest identity changed on restart")
+            inputs += b"".join(resumed.initial_messages)
+        replies.write_bytes(inputs)
+        subprocess.run([*lua, replies, "guest"], check=True)
 
 
 if __name__ == "__main__":
