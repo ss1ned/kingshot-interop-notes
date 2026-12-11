@@ -1,0 +1,86 @@
+"""Run an isolated schema conformance test for Kingshot iOS 1.14.28 build 205."""
+import argparse
+import hashlib
+import plistlib
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+import lz4.block
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from test_offline import SCENARIO, roundtrip
+
+BUNDLE = "Payload/kingshot.app/Data/Raw/data/luapackage_64_764ecf85f63db643a2ec8f0ab61a4028.unity3d"
+BUNDLE_HASH = "216a654af687132211b1a0040be8cb0ee62f27ec635666eaaf51b00f6ba2ae9b"
+SCHEMAS = {
+    "c2s": (3670340, 797862, "7cdb1cbacf2a1323997f2b5b18d072e5ff308e6633200c3411e0628823901243"),
+    "s2c": (74783828, 506690, "8d92712723264bf1be691fbc9eafed201a83c1da81b9ba58354f8d68e2c00f39"),
+}
+
+
+def read_schemas(path):
+    with ZipFile(path) as ipa:
+        info = plistlib.loads(ipa.read("Payload/kingshot.app/Info.plist"))
+        version = tuple(info[k] for k in
+                        ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion"))
+        if version != ("com.run.tower.defense", "1.14.28", "205"):
+            raise ValueError("Expected Kingshot iOS 1.14.28 (205)")
+        if ipa.getinfo(BUNDLE).file_size != 40056907:
+            raise ValueError("Unexpected bundle size")
+        raw = ipa.read(BUNDLE)
+    if hashlib.sha256(raw).hexdigest() != BUNDLE_HASH:
+        raise ValueError("Unexpected Lua bundle")
+    # All offsets below are specific to the hash above. The broken first
+    # UnityFS data block is outside both ranges and is never passed to LZ4.
+    packed, size = struct.unpack_from(">II", raw, 38)
+    index = lz4.block.decompress(raw[64:64 + packed], uncompressed_size=size)
+    count, = struct.unpack_from(">I", index, 16)
+    blocks = list(struct.iter_unpack(">IIH", index[20:20 + count * 10]))
+    for name, (start, size, digest) in SCHEMAS.items():
+        # Stripped LuaJIT module returning a single literal. Never execute bytecode.
+        start += 26
+        offset, pos = (64 + packed + 15) & ~15, 0
+        data = bytearray()
+        for length, compressed, flags in blocks:
+            if pos >= start + size:
+                break
+            if pos + length > start:
+                chunk = raw[offset:offset + compressed]
+                if flags & 63:
+                    chunk = lz4.block.decompress(chunk, uncompressed_size=length)
+                data.extend(chunk[max(0, start - pos):start + size - pos])
+            pos += length
+            offset += compressed
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"Schema mismatch: {name}")
+        yield name, data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ipa", type=Path)
+    parser.add_argument("--lua", default="lua")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for name, schema in read_schemas(args.ipa):
+            (folder / f"{name}.sproto").write_bytes(schema)
+            print(f"{name} verified: {len(schema)} bytes", flush=True)
+        lua = [args.lua, ROOT / "tests/verify_schema.lua",
+               folder / "c2s.sproto", folder / "s2c.sproto"]
+        requests, replies = folder / "requests.bin", folder / "replies.bin"
+        subprocess.run([*lua, "generate", requests], check=True)
+        payload = requests.read_bytes()
+        if payload != SCENARIO:
+            raise ValueError("Reference client generated unexpected requests")
+        replies.write_bytes(roundtrip(payload, ":memory:"))
+        subprocess.run([*lua, replies], check=True)
+
+
+if __name__ == "__main__":
+    main()

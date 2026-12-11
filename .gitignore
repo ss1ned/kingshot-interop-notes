@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.sqlite3*
+*.ipa
+*.sproto
+*.partial
+*.bin
+*.apk
+*.pcap*
+.env
+.venv/

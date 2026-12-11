@@ -1,0 +1,131 @@
+"""Small sproto subset for a localhost game-state service. No SDK transport."""
+import struct
+
+
+def pack(data):
+    """Encode each group of eight bytes independently (no run combining)."""
+    out = bytearray()
+    data += bytes(-len(data) % 8)
+    for offset in range(0, len(data), 8):
+        block = data[offset:offset + 8]
+        mask = sum(1 << i for i, value in enumerate(block) if value)
+        out.append(mask)
+        if mask == 255:
+            out.append(0)
+        out.extend(x for x in block if x)
+    return bytes(out)
+
+
+def unpack(data):
+    result = bytearray()
+    index = 0
+    while index < len(data):
+        mask = data[index]
+        index += 1
+        if mask == 255:
+            if index == len(data):
+                raise ValueError("missing run size")
+            length = (data[index] + 1) * 8
+            index += 1
+            if index + length > len(data):
+                raise ValueError("truncated run")
+            result.extend(data[index:index + length])
+            index += length
+        else:
+            if index + mask.bit_count() > len(data):
+                raise ValueError("truncated block")
+            for bit in range(8):
+                if mask & (1 << bit):
+                    result.append(data[index])
+                    index += 1
+                else:
+                    result.append(0)
+        if len(result) > 65536:
+            raise ValueError("oversize")
+    return bytes(result)
+
+
+def blob(value):
+    return struct.pack("<I", len(value)) + value
+
+
+def objects(entries):
+    return b"".join(blob(message(entry)) for entry in entries)
+
+
+def message(fields):
+    """Bytes are already encoded substructures, strings or arrays."""
+    headers = []
+    tail = bytearray()
+    previous = -1
+    for tag, value in sorted(fields.items()):
+        gap = tag - previous - 1
+        if gap:
+            headers.append(gap * 2 - 1)
+        previous = tag
+        if isinstance(value, int) and 0 <= value < 32767:
+            headers.append((value + 1) * 2)
+        else:
+            if isinstance(value, int):
+                fmt = "<i" if -(1 << 31) <= value < (1 << 31) else "<q"
+                value = struct.pack(fmt, value)
+            headers.append(0)
+            tail.extend(blob(value))
+    return struct.pack("<H" + "H" * len(headers), len(headers), *headers) + tail
+
+
+def read_ints(data, allowed):
+    """Read integer-only request structures. Reject unknown fields, including ud."""
+    if len(data) < 2:
+        raise ValueError("missing headers")
+    count, = struct.unpack_from("<H", data)
+    offset = 2 + 2 * count
+    if count > 2 * len(allowed) or offset > len(data):
+        raise ValueError("invalid header count")
+    tag = -1
+    fields = {}
+    for i in range(count):
+        word, = struct.unpack_from("<H", data, 2 + 2 * i)
+        if word & 1:
+            tag += (word + 1) // 2
+            continue
+        tag += 1
+        if tag not in allowed:
+            raise ValueError("unsupported field")
+        if word:
+            fields[tag] = word // 2 - 1
+        else:
+            if offset + 4 > len(data):
+                raise ValueError("missing integer size")
+            size, = struct.unpack_from("<I", data, offset)
+            offset += 4
+            if size not in (4, 8) or offset + size > len(data):
+                raise ValueError("bad integer")
+            fields[tag] = int.from_bytes(data[offset:offset + size], "little", signed=True)
+            offset += size
+    return fields, data[offset:]
+
+
+def frame(header, body=None):
+    raw = message(header)
+    if body is not None:
+        raw += message(body)
+    payload = pack(raw)
+    return struct.pack(">H", len(payload)) + payload
+
+
+def request(payload):
+    header, rest = read_ints(unpack(payload), {0, 1})
+    if set(header) != {0, 1} or header[1] < 0:
+        raise ValueError("request requires type and session")
+    method = header[0]
+    fields = {}
+    if method == 2702:
+        fields, rest = read_ints(rest, {0, 1, 2})
+        if 0 not in fields or fields.get(1, 0) not in (0, 1) or fields.get(2, 0) < 0:
+            raise ValueError("invalid upgrade")
+    elif method not in (21, 22):
+        raise ValueError("unsupported request")
+    if len(rest) >= 8 or any(rest):
+        raise ValueError("unexpected request data")
+    return method, header[1], fields
