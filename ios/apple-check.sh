@@ -1,0 +1,82 @@
+#!/bin/bash
+# Build device and simulator archives with the matched Apple SDKs.
+set -euo pipefail
+test "$(uname -m)" = arm64
+xcodebuild -version
+root="$PWD"
+build="$root/build"
+support="$root/Python.xcframework"
+mkdir -p "$build"
+for sdk in iphoneos iphonesimulator; do
+    slice="$support/ios-arm64"
+    target=arm64-apple-ios13.0
+    if [ "$sdk" = iphonesimulator ]; then
+        slice="$support/ios-arm64_x86_64-simulator"
+        target=arm64-apple-ios14.0-simulator
+    fi
+    folder="$build/$sdk"
+    mkdir -p "$folder"
+    compiler=(xcrun --sdk "$sdk" clang -target "$target"
+        -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)"
+        -O2 -I "$slice/Python.framework/Headers" -I "$slice/include/python3.13")
+    "${compiler[@]}" -Wall -Werror -c ios/GuestWorld.c -o "$folder/GuestWorld.o"
+    xcrun libtool -static -o "$folder/libGuestWorld.a" "$folder/GuestWorld.o"
+    xcrun vtool -show-build "$folder/GuestWorld.o"
+    "${compiler[@]}" ios/SimulatorCheck.c "$folder/libGuestWorld.a" \
+        -F "$slice" -framework Python -framework Foundation \
+        -Wl,-rpath,"$slice" -o "$folder/Check"
+    xcrun otool -L "$folder/Check"
+done
+
+python3 ios/package.py "$build/iphoneos/libGuestWorld.a" \
+    "$build/iphonesimulator/libGuestWorld.a" "$build/GuestWorld-iOS-ARM64.zip"
+unzip -q "$build/GuestWorld-iOS-ARM64.zip" -d "$build"
+(cd "$build/GuestWorld" && shasum -a 256 -c SHA256SUMS)
+plutil -lint "$build/GuestWorld/GuestWorld.xcframework/Info.plist"
+
+xcrun simctl list devices available -j > "$build/devices.json"
+device=$(python3 - "$build/devices.json" <<'PY'
+import json,sys
+with open(sys.argv[1]) as source:
+    devices=json.load(source)["devices"]
+choices=[]
+for runtime, items in devices.items():
+    if ".iOS-" not in runtime:
+        continue
+    version=tuple(map(int, runtime.split(".iOS-")[-1].split("-")))
+    for dev in items:
+        if dev["name"].startswith("iPhone") and dev.get("isAvailable",True):
+            choices.append((version, dev["name"], dev["udid"]))
+if not choices:
+    raise SystemExit("No iPhone simulator runtime is available")
+v, model, udid = max(choices)
+print("Simulator:", model, v, file=sys.stderr)
+print(udid)
+PY
+)
+trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true' EXIT
+xcrun simctl bootstatus "$device" -b
+sim="$support/ios-arm64_x86_64-simulator/lib-arm64/python3.13"
+test -d "$sim/lib-dynload"
+test -d "$support/lib/python3.13/encodings"
+xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
+    "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
+    "$build/test-save" "$build/guest-test.bin"
+
+python3 - "$build" <<'PY'
+import sqlite3, sys
+from pathlib import Path
+folder = Path(sys.argv[1])
+with sqlite3.connect((folder / "test-save/world.sqlite3").as_uri()+"?mode=ro", uri=True) as db:
+    assert db.execute("SELECT level FROM buildings WHERE bid=301").fetchall()==[(2,)]
+    assert db.execute("SELECT nickname FROM guest").fetchall()==[("Offline",)]
+data = (folder / "guest-test.bin").read_bytes()
+frames=[]
+while data:
+    n=int.from_bytes(data[:2],"big")
+    assert 0 < n <= len(data)-2
+    frames.append(data[2:n+2])
+    data=data[n+2:]
+assert len(frames)==22 and frames[5]==frames[17] and frames[9]!=frames[21]
+print("PASS: SQLite profile and level persisted, resource notification unchanged")
+PY

@@ -1,0 +1,34 @@
+name: GuestWorld iOS checks
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run local world tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Verify the CPython iOS runtime
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/beeware/Python-Apple-support/releases/download/3.13-b18/Python-3.13-iOS-support.b18.tar.gz -o python-ios.tar.gz
+          echo "d06acf2a9c7964a8689566353a0e707402eff822037de5e29ba0e16040f7047d  python-ios.tar.gz" | shasum -a 256 -c
+          tar -xzf python-ios.tar.gz
+      - name: Build with Apple SDKs and test guest persistence in the simulator
+        run: bash ios/apple-check.sh
+      - name: Store library and synthetic guest output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GuestWorld-iOS
+          path: |
+            build/GuestWorld-iOS-ARM64.zip
+            build/guest-test.bin
+          if-no-files-found: error
+          retention-days: 7

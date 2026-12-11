@@ -1,0 +1,80 @@
+/* Standalone simulator executable. Only the generated local test world is opened. */
+#include <Python.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "GuestWorld.h"
+
+static void check_status(PyStatus status) {
+    if (PyStatus_Exception(status)) Py_ExitStatusException(status);
+}
+
+static void add_path(PyConfig *config, const char *name) {
+    wchar_t *path = Py_DecodeLocale(name, NULL);
+    if (!path) exit(2);
+    check_status(PyWideStringList_Append(&config->module_search_paths, path));
+    PyMem_RawFree(path);
+}
+
+static int emit(FILE *file, const unsigned char *p, size_t n, unsigned count) {
+    if (!p || !n) return 0;
+    size_t pos = 0;
+    unsigned frames = 0;
+    while (pos + 2 <= n) {
+        size_t size = (size_t)p[pos] * 256 + p[pos+1];
+        if (!size || size > n - pos - 2) return 0;
+        pos += size + 2;
+        ++frames;
+    }
+    return pos == n && frames == count && fwrite(p, 1, n, file) == n;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 8) return 2;
+    PyPreConfig pre;
+    PyPreConfig_InitIsolatedConfig(&pre);
+    pre.utf8_mode = 1;
+    check_status(Py_PreInitialize(&pre));
+    PyConfig cfg;
+    PyConfig_InitIsolatedConfig(&cfg);
+    cfg.write_bytecode = 0;
+    cfg.site_import = 0;
+    cfg.install_signal_handlers = 0;
+    cfg.module_search_paths_set = 1;
+    check_status(PyConfig_SetBytesString(&cfg, &cfg.program_name, argv[0]));
+    check_status(PyConfig_SetBytesString(&cfg, &cfg.home, argv[1]));
+    for (int i = 2; i <= 5; ++i) add_path(&cfg, argv[i]);
+    check_status(Py_InitializeFromConfig(&cfg));
+    PyConfig_Clear(&cfg);
+    if (PyRun_SimpleString(
+        "import sys\n"
+        "assert sys.platform == 'ios', sys.platform\n"
+        "def no_network(event, args):\n"
+        "    if event.startswith('socket.'): raise RuntimeError('unexpected socket')\n"
+        "sys.addaudithook(no_network)\n"
+        "import offline.mobile, sqlite3\n"
+        "print(sys.platform, sys.version, sqlite3.sqlite_version, flush=True)\n"
+    ) != 0) return 3;
+
+    int status = 4;
+    FILE *out = fopen(argv[7], "wb");
+    if (!out) return 5;
+    LocalGuest *guest = LocalGuestOpen(argv[6], "Offline");
+    const unsigned char *bytes = NULL;
+    size_t length = 0;
+    if (!guest || LocalGuestSnapshot(guest, &bytes, &length) ||
+        !emit(out, bytes, length, 10)) goto done;
+    if (LocalGuestUpgrade(guest, 301, 12, &bytes, &length) ||
+        !emit(out, bytes, length, 2)) goto done;
+    LocalGuestClose(guest);
+    guest = LocalGuestOpen(argv[6], "Other");
+    if (!guest || LocalGuestSnapshot(guest, &bytes, &length) ||
+        !emit(out, bytes, length, 10)) goto done;
+    status = 0;
+done:
+    LocalGuestClose(guest);
+    if (fclose(out)) status = 6;
+    if (Py_FinalizeEx() < 0) status = 7;
+    if (!status) puts("PASS: GuestWorld on iOS Simulator, 22 frames");
+    return status;
+}
