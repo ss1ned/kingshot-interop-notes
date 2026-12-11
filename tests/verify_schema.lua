@@ -9,6 +9,8 @@ end
 
 local c2s = sp.parse(read(arg[1]))
 local s2c = sp.parse(read(arg[2]))
+assert(c2s:exist_proto("loginauth") and c2s:exist_proto("req_loaddata"))
+print("Scope: post-login data only. The client schema also declares loginauth. No login is performed.")
 local client = s2c:host("package")
 local send = client:attach(c2s)
 local requests = {

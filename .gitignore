@@ -6,6 +6,8 @@ __pycache__/
 *.partial
 *.bin
 *.apk
+*.xapk
+*.apkm
 *.pcap*
 .env
 .venv/
