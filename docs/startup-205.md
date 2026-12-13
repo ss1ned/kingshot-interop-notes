@@ -23,7 +23,7 @@
 
 - В 21 прочитанном модуле Lua есть ссылка на `HotFixConfig`. Среди них только `LoginDefine` обращается к `ServerIPs` и `ServerPorts`. Здесь читаются готовые коллекции. [Выбор маршрута и передача пары адреса и порта](offline-1.14.28.md).
 - В `globalgamemanagers.assets` зарегистрированы классы `HotFixConfig`, `HotFixConfigWrap`, `HttpGetAppVersion`, `CheckAppVersion`, `CheckHotFix`, `DownloadHotFix` в сборке `Assembly-CSharp`. В 1 074 компонентах MonoBehaviour из `resources.assets` и 12 из `level0`–`level2` не обнаружено сериализованного экземпляра `HotFixConfig`. Это не исключает его создание или заполнение при запуске.
-- `MeTools.CheckAppVersion` обращается к `AppConfigUrl` через HTTP. `LoginModule.HttpRequestServerStateList` обращается к `WebUrl` за списком состояний. Прямой записи ответа этих запросов в `ServerIPs` или `ServerPorts` подтвердить не удалось. Источник заполнения полей в C# остаётся неизвестным.
+- `MeTools.CheckAppVersion` обращается к `AppConfigUrl` через HTTP. `LoginModule.HttpRequestServerStateList` обращается к `WebUrl` за списком состояний. Прямой записи ответа этих запросов в `ServerIPs` или `ServerPorts` подтвердить не удалось. Позже [разбор нативного кода](hotfix-205.md) подтвердил заполнение обоих списков из ответа проверки версии.
 
 ## Что зависит от входа
 
@@ -32,6 +32,8 @@
 Тестовый сервис отвечает только на загрузку данных, проверку связи и улучшение здания. Сценарий теста сразу начинает с загрузки. Эталонный декодер подтверждает структуру этих сообщений. Реальный сеанс входа и полный набор данных города этим тестом не охвачены. Сервис слушает обратную петлю на ПК. Этот адрес на телефоне указывает на сам телефон. Для полностью автономной игры на одном iPhone понадобится локальное исполнение логики мира на самом устройстве.
 
 ## Сравнение с Android
+
+[Повторная проверка на архиве APKS](community-204-205.md) подтвердила состав всех трёх APK. В командах ниже вместо XAPK можно передать этот APKS.
 
 Для сопоставления использован XAPK Kingshot 1.14.27 (204) из APKPure. В манифесте указан пакет `com.run.tower.defense`. Тот же идентификатор указан в [Google Play](https://play.google.com/store/apps/details?id=com.run.tower.defense). [Сведения о версии Android 1.14.27 на APKMirror](https://www.apkmirror.com/apk/century-games-pte-ltd/kingshot/kingshot-1-14-27-release/kingshot-1-14-27-android-apk-download/). Сравнение проведено без установки пакета. Подлинность подписи XAPK независимо не проверялась.
 

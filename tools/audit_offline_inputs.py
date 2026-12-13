@@ -2,7 +2,7 @@
 import argparse
 from collections import Counter
 from contextlib import ExitStack
-from hashlib import sha256
+from hashlib import md5, sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -158,7 +158,45 @@ def unity_metadata(archive, prefix):
             {line.split("=")[0] for line in boot.decode().splitlines() if "=" in line})
 
 
-def audit(ipa, xapk=None):
+def verify_ipa_content(index, ios):
+    """Check file bytes against the local AssetVersion catalog, without unpacking to disk."""
+    files = {}
+    for info in ios.infolist():
+        files.setdefault(Path(info.filename).name, []).append(info)
+    stats = Counter()
+    groups = {}
+    prefixes = ("ui_panel_login_", "ui_panel_city_", "ui_panel_main_", "scene_city_", "scene_world_")
+    scenes = {"scenes_login", "scenes_city", "scenes_world", "scenes_world_first"}
+    states = {}
+    for _, name, filename, size, flag in entries(index):
+        matches = files.get(filename, ())
+        if len(matches) > 1:
+            raise ValueError("Ambiguous asset filename")
+        status = "absent"
+        if matches:
+            status = "mismatch"
+            if matches[0].file_size == size:
+                # The game's file naming convention uses MD5. This is not a signature check.
+                digest = md5(usedforsecurity=False)
+                with ios.open(matches[0]) as source:
+                    for block in iter(lambda: source.read(1 << 20), b""):
+                        digest.update(block)
+                if digest.hexdigest() == filename[len(name)+1:len(name)+33]:
+                    status = "matched"
+        if flag != int(not matches):
+            stats["unexpected_presence"] += 1
+        stats[status] += 1
+        if name in scenes:
+            states[name] = status
+        for prefix in prefixes:
+            if name.startswith(prefix):
+                groups.setdefault(prefix, Counter())[status] += 1
+        if status == "absent" and name.startswith("ui_panel_login_bg_"):
+            stats["absent_login_backgrounds"] += 1
+    return {"files": dict(stats), "scenes": states, "groups": groups}
+
+
+def audit(ipa, xapk=None, check_content=False):
     with ZipFile(ipa) as ios:
         info = plistlib.loads(ios.read(APP + "Info.plist"))
         if (info["CFBundleIdentifier"], info["CFBundleShortVersionString"],
@@ -169,6 +207,8 @@ def audit(ipa, xapk=None):
         ios_catalog = {(g,n): flag for g,n,_,_,flag in entries(index)}
         assemblies, init, boot = unity_metadata(ios, APP+"Data/")
         ios_hashes = fingerprints(ios, "iOS")
+        if check_content:
+            facts["content"] = verify_ipa_content(index, ios)
     results = {"iOS": dict(facts, modules=len(ios_hashes))}
     if xapk is None:
         return results
@@ -211,5 +251,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ipa", type=Path)
     parser.add_argument("xapk", type=Path, nargs="?")
+    parser.add_argument("--check-content", action="store_true",
+                        help="Read iOS assets and compare sizes and checksums with AssetVersion")
     args = parser.parse_args()
-    print(json.dumps(audit(args.ipa, args.xapk), indent=2))
+    print(json.dumps(audit(args.ipa, args.xapk, args.check_content), indent=2))
