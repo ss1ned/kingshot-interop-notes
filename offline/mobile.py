@@ -1,6 +1,6 @@
 """Typed interface to the guest world for an embedded Python host."""
 from .guest import open_guest
-from .world import BUILD_QUEUE
+from .world import BUILD_QUEUE, BUILDINGS
 from .wire import frame
 
 
@@ -13,7 +13,7 @@ class MobileWorld:
         return b"".join(self.world.session.enter_world())
 
     def upgrade(self, building, operation):
-        if building not in range(301, 307) or not 1 <= operation <= 2147483647:
+        if building not in BUILDINGS or not 1 <= operation <= 2147483647:
             raise ValueError("Invalid local command")
         payload = frame({0: 2702, 1: operation}, {0: building, 1: False, 2: BUILD_QUEUE})
         return self.world.session.exchange(payload[2:])

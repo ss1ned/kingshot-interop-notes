@@ -74,8 +74,8 @@ def message(fields):
     return struct.pack("<H" + "H" * len(headers), len(headers), *headers) + tail
 
 
-def read_ints(data, allowed):
-    """Read integer-only request structures. Reject unknown fields, including ud."""
+def read_fields(data, allowed, blobs=(), doubles=()):
+    """Decode a narrow, explicitly typed set of fields including nested city data."""
     if len(data) < 2:
         raise ValueError("missing headers")
     count, = struct.unpack_from("<H", data)
@@ -93,17 +93,56 @@ def read_ints(data, allowed):
         if tag not in allowed:
             raise ValueError("unsupported field")
         if word:
+            if tag in blobs or tag in doubles:
+                raise ValueError("invalid inline value")
             fields[tag] = word // 2 - 1
         else:
             if offset + 4 > len(data):
                 raise ValueError("missing integer size")
             size, = struct.unpack_from("<I", data, offset)
             offset += 4
-            if size not in (4, 8) or offset + size > len(data):
-                raise ValueError("bad integer")
-            fields[tag] = int.from_bytes(data[offset:offset + size], "little", signed=True)
+            if offset + size > len(data):
+                raise ValueError("truncated field")
+            if tag in blobs:
+                fields[tag] = data[offset:offset + size]
+            elif tag in doubles and size == 8:
+                fields[tag], = struct.unpack_from("<d", data, offset)
+            elif tag not in doubles and size in (4, 8):
+                fields[tag] = int.from_bytes(data[offset:offset + size], "little", signed=True)
+            else:
+                raise ValueError("bad numeric field")
             offset += size
     return fields, data[offset:]
+
+
+def read_ints(data, allowed):
+    return read_fields(data, allowed)
+
+
+def read_save(data):
+    outer, rest = read_fields(data, {0}, blobs={0})
+    if not outer:
+        raise ValueError("missing save")
+    saved, tail = read_fields(outer[0], {0, 1}, blobs={1})
+    if tail or set(saved) != {0, 1} or not 0 <= saved[0] <= 2147483647:
+        raise ValueError("invalid save")
+    entries = saved[1]
+    needs = {}
+    while entries:
+        if len(entries) < 4 or len(needs) >= 2:
+            raise ValueError("invalid resident list")
+        size, = struct.unpack_from("<I", entries)
+        if size > len(entries) - 4:
+            raise ValueError("truncated resident")
+        row, extra = read_fields(entries[4:4+size], range(6), doubles=range(1, 6))
+        if extra or len(row) != 6 or row[0] in needs or row[0] <= 0:
+            raise ValueError("invalid resident")
+        values = tuple(row[i] for i in range(1, 6))
+        if not all(0 <= v <= 100 for v in values):
+            raise ValueError("invalid needs")
+        needs[row[0]] = values
+        entries = entries[4+size:]
+    return {0: saved[0], 1: needs}, rest
 
 
 def frame(header, body=None):
@@ -112,6 +151,10 @@ def frame(header, body=None):
         raw += message(body)
     payload = pack(raw)
     return struct.pack(">H", len(payload)) + payload
+
+
+# Required non-negative integer fields in the supported city commands.
+CITY_FIELDS = {2703: 3, 2704: 2, 2707: 2, 2712: 1, 2811: 1, 2817: 1, 8001: 2}
 
 
 def request(payload):
@@ -124,7 +167,14 @@ def request(payload):
         fields, rest = read_ints(rest, {0, 1, 2})
         if 0 not in fields or fields.get(1, 0) not in (0, 1) or fields.get(2, 0) < 0:
             raise ValueError("invalid upgrade")
-    elif method not in (21, 22):
+    elif method == 3001:
+        fields, rest = read_save(rest)
+    elif method in CITY_FIELDS:
+        keys = set(range(CITY_FIELDS[method]))
+        fields, rest = read_ints(rest, keys)
+        if fields.keys() != keys or any(not 0 <= v <= 2147483647 for v in fields.values()):
+            raise ValueError("invalid city fields")
+    elif method not in (21, 22, 2813):
         raise ValueError("unsupported request")
     if len(rest) >= 8 or any(rest):
         raise ValueError("unexpected request data")

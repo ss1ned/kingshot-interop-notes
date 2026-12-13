@@ -39,11 +39,11 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "test.sqlite3"
             result = list(frames(roundtrip(SCENARIO, path)))
-            self.assertEqual(len(result), 25)
-            self.assertEqual(result[5], result[19])
+            self.assertEqual(len(result), 65)
+            self.assertEqual(result[5], result[39])
             self.assertIn(BALANCE.to_bytes(4, "little"), wire.unpack(result[5]))
-            self.assertNotEqual(result[9], result[23])
-            self.assertEqual(list(frames(roundtrip(SCENARIO[:6], path)))[9], result[23])
+            self.assertNotEqual(result[29], result[63])
+            self.assertEqual(list(frames(roundtrip(SCENARIO[:6], path)))[29], result[63])
 
     def test_reject_before_load_and_ignore_duplicate(self):
         load, _, upgrade, _ = list(frames(SCENARIO))

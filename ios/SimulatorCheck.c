@@ -66,18 +66,18 @@ int main(int argc, char **argv) {
     const unsigned char *bytes = NULL;
     size_t length = 0;
     if (!guest || LocalGuestSnapshot(guest, &bytes, &length) ||
-        !emit(out, bytes, length, 10)) goto done;
+        !emit(out, bytes, length, 30)) goto done;
     if (LocalGuestUpgrade(guest, 301, 12, &bytes, &length) ||
         !emit(out, bytes, length, 2)) goto done;
     LocalGuestClose(guest);
     guest = LocalGuestOpen(argv[6], "Other");
     if (!guest || LocalGuestSnapshot(guest, &bytes, &length) ||
-        !emit(out, bytes, length, 10)) goto done;
+        !emit(out, bytes, length, 30)) goto done;
     status = 0;
 done:
     LocalGuestClose(guest);
     if (fclose(out)) status = 6;
     if (Py_FinalizeEx() < 0) status = 7;
-    if (!status) puts("PASS: GuestWorld on iOS Simulator, 22 frames");
+    if (!status) puts("PASS: GuestWorld on iOS Simulator, 62 frames");
     return status;
 }

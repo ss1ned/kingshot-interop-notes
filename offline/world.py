@@ -2,11 +2,11 @@
 import os
 import time
 
-from . import wire
+from . import city, wire
+from .city import BUILDINGS
 
 BALANCE = 999_999_999
 RESOURCES = (101, 102, 103, 104, 105)
-BUILDINGS = (301, 302, 303, 304, 305, 306)
 LEVEL_LIMIT = 30
 BUILD_QUEUE = 1
 
@@ -14,6 +14,7 @@ BUILD_QUEUE = 1
 def initialize(db, nickname="Offline"):
     if not nickname.strip() or len(nickname) > 24 or not nickname.isprintable():
         raise ValueError("Expected a printable nickname of 1 to 24 characters")
+    db.execute("PRAGMA foreign_keys=ON")
     db.execute("CREATE TABLE IF NOT EXISTS buildings(bid INTEGER PRIMARY KEY, level INTEGER NOT NULL)")
     db.executemany("INSERT OR IGNORE INTO buildings VALUES (?, 1)", [(i,) for i in BUILDINGS])
     db.execute("CREATE TABLE IF NOT EXISTS world(id INTEGER PRIMARY KEY, created INTEGER NOT NULL)")
@@ -23,6 +24,7 @@ def initialize(db, nickname="Offline"):
         profile_id TEXT NOT NULL, nickname TEXT NOT NULL)""")
     # A private local ID needs no platform discovery or UIKit at startup.
     db.execute("INSERT OR IGNORE INTO guest VALUES(1, ?, ?)", (os.urandom(16).hex(), nickname))
+    city.initialize(db, int(time.time()))
     db.commit()
 
 
@@ -59,25 +61,20 @@ def snapshot(db, now):
         0: BUILD_QUEUE, 1: wire.message({1: 1, 2: 0, 3: False}),
         2: 1, 3: 0, 4: 0, 5: 0,
     }])})
-    yield notify(2851, {
-        0: b"", 1: wire.message({0: 0, 1: 0}), 2: False, 3: b"", 4: b"", 5: 0,
-    })
-    rows = db.execute("SELECT bid, level FROM buildings ORDER BY bid")
-    buildings = wire.objects(
-        {0: bid, 1: wire.message({0: level, 1: 0, 2: b"", 3: 1}), 2: 0, 4: 0, 5: 0}
-        for bid, level in rows
-    )
-    yield notify(2750, {0: buildings, 1: 0})
+    for tag, fields in city.snapshot(db, now, town_level):
+        yield notify(tag, fields)
 
 
 class LocalSession:
     def __init__(self, db):
         self.db = db
         self.loaded = False
-        self.last_upgrade = None
+        self.replies = {}
 
     def enter_world(self):
-        notifications = tuple(snapshot(self.db, int(time.time())))
+        with self.db:
+            self.db.execute("BEGIN")
+            notifications = tuple(snapshot(self.db, int(time.time())))
         self.loaded = True
         return notifications
 
@@ -89,21 +86,36 @@ class LocalSession:
             return b"".join(self.enter_world()) + response(session, {0: 0})
         if not self.loaded:
             raise ValueError("load the world first")
-        bid, queue = args[0], args.get(2, 0)
-        if self.last_upgrade and self.last_upgrade[0] == session:
-            if self.last_upgrade[1] != args:
+        now = int(time.time())
+        if method == 2813:
+            with self.db:
+                self.db.execute("BEGIN")
+                return b"".join(notify(*item) for item in city.population(self.db, now)) + response(session, {0: 0})
+        if session in self.replies:
+            previous, fields, reply = self.replies[session]
+            if previous != method or fields != args:
                 raise ValueError("session reused")
-            return self.last_upgrade[2]
-        # Local rule: finish immediately, never deduct from any resource.
+            return reply
         with self.db:
-            changed = self.db.execute(
-                "UPDATE buildings SET level=level+1 WHERE bid=? AND level<?",
-                (bid, LEVEL_LIMIT)
-            ).rowcount
-            if not changed:
-                return response(session, {0: 1, 1: queue})
-            level, = self.db.execute("SELECT level FROM buildings WHERE bid=?", (bid,)).fetchone()
-            result = response(session, {0: 0, 1: queue, 2: 0})
-            result += notify(2751, {0: bid, 1: level, 2: b"", 3: 1})
-        self.last_upgrade = session, args, result
+            self.db.execute("BEGIN IMMEDIATE")
+            if method == 2702:
+                answer, events = self.upgrade(args)
+            else:
+                answer, events = city.apply(self.db, method, args, now)
+            result = response(session, answer) + b"".join(notify(*p) for p in events)
+        if len(self.replies) >= 256:
+            del self.replies[next(iter(self.replies))]
+        self.replies[session] = method, args, result
         return result
+
+    def upgrade(self, args):
+        bid, queue = args[0], args.get(2, 0)
+        if queue not in (0, BUILD_QUEUE) or bid not in BUILDINGS:
+            return {0: 1, 1: queue}, []
+        changed = self.db.execute(
+            "UPDATE buildings SET level=level+1 WHERE bid=? AND level<?",
+            (bid, LEVEL_LIMIT)).rowcount
+        if not changed:
+            return {0: 1, 1: queue}, []
+        level, = self.db.execute("SELECT level FROM buildings WHERE bid=?", (bid,)).fetchone()
+        return {0: 0, 1: queue, 2: 0}, [(2751, {0: bid, 1: level, 2: b"", 3: 1})]

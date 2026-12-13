@@ -87,6 +87,6 @@ while data:
     assert 0 < n <= len(data)-2
     frames.append(data[2:n+2])
     data=data[n+2:]
-assert len(frames)==22 and frames[5]==frames[17] and frames[9]!=frames[21]
+assert len(frames)==62 and frames[5]==frames[37] and frames[29]!=frames[61]
 print("PASS: SQLite profile and level persisted, resource notification unchanged")
 PY

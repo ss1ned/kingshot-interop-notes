@@ -83,6 +83,19 @@ def main():
         replies.write_bytes(roundtrip(payload, ":memory:"))
         subprocess.run([*lua, replies], check=True)
 
+        # Send real schema-generated city requests, then reconnect to a reopened DB.
+        subprocess.run([*lua, "generate", requests, "city"], check=True)
+        city_packets = list(frames(requests.read_bytes()))
+        assert len(city_packets) == 13
+        reload_packet = len(city_packets[-1]).to_bytes(2, "big") + city_packets[-1]
+        town_db = folder / "city.sqlite3"
+        before = roundtrip(requests.read_bytes()[:-len(reload_packet)], town_db)
+        after = roundtrip(reload_packet, town_db)
+        replies.write_bytes(before + after)
+        if len(list(frames(before + after))) != 80:
+            raise ValueError("Unexpected city frame count")
+        subprocess.run([*lua, replies, "tcp", "city"], check=True)
+
         # The embedded test starts from a local save and never performs online login.
         _, _, upgrade, _ = frames(payload)
         with open_guest(folder) as first:
