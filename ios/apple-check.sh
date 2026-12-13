@@ -77,6 +77,9 @@ python3 tests/scenario.py "$build/commands.bin"
 xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
     "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
     "$build/progress-save" "$build/progress.bin" "$build/commands.bin"
+xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
+    "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
+    "$build/region-save" "$build/region.bin" "$root/tests/region.py" region
 
 python3 - "$build" <<'PY'
 import sqlite3, sys
@@ -111,4 +114,13 @@ while data:
     data=data[n+2:]
 assert count==137
 print("PASS: 137 frames, two workers, heroes, army, research and chapter persisted")
+data=(folder/"region.bin").read_bytes()
+count=0
+while data:
+    n=int.from_bytes(data[:2],"big")
+    assert 0 < n <= len(data)-2
+    count+=1
+    data=data[n+2:]
+assert count==118
+print("PASS: 118 region messages from simulator")
 PY

@@ -31,5 +31,6 @@ jobs:
             build/GuestWorld-iOS-ARM64.zip
             build/guest-test.bin
             build/progress.bin
+            build/region.bin
           if-no-files-found: error
           retention-days: 7

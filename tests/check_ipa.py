@@ -110,6 +110,17 @@ def main():
         replies.write_bytes(roundtrip(commands[:cut], game_db) + roundtrip(commands[cut:], game_db))
         subprocess.run([*progression, replies], check=True)
 
+        from region import scenario, run as run_region
+        region = [args.lua, ROOT / "tests/verify_region.lua", *lua[2:]]
+        subprocess.run([*region, "generate", requests], check=True)
+        from offline.wire import frame
+        expected = [request(frame({0: m, 1: i}, fields)[2:])
+                    for i, (_, m, fields) in enumerate(scenario(), 1)]
+        if [request(p) for p in frames(requests.read_bytes())] != expected:
+            raise ValueError("Region request mismatch")
+        replies.write_bytes(run_region(folder / "region"))
+        subprocess.run([*region, replies], check=True)
+
         # The embedded test starts from a local save and never performs online login.
         _, _, upgrade, _ = frames(payload)
         with open_guest(folder) as first:

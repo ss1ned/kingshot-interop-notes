@@ -2,7 +2,7 @@
 import os
 import time
 
-from . import city, economy, quests, roster, wire
+from . import city, economy, expedition, hospital, mapwire, quests, roster, wire
 from .city import BUILDINGS
 
 BALANCE = 999_999_999
@@ -28,6 +28,8 @@ def initialize(db, nickname="Offline"):
     city.initialize(db, now)
     economy.initialize(db, now)
     roster.initialize(db)
+    expedition.initialize(db)
+    hospital.initialize(db)
     quests.initialize(db)
     db.commit()
 
@@ -69,6 +71,14 @@ def snapshot(db, now):
         yield notify(tag, fields)
 
 
+def advance(db, now):
+    events = economy.advance(db, now) + roster.advance(db, now)
+    events += hospital.advance(db, now) + expedition.advance(db, now)
+    if events:
+        quests.update(db)
+    return events
+
+
 class LocalSession:
     def __init__(self, db):
         self.db = db
@@ -79,8 +89,7 @@ class LocalSession:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
-            economy.advance(self.db, now)
-            roster.advance(self.db, now)
+            advance(self.db, now)
             notifications = tuple(snapshot(self.db, now))
         self.loaded = True
         return notifications
@@ -93,7 +102,7 @@ class LocalSession:
                 return response(session, {1: now})
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
-                due = economy.advance(self.db, now) + roster.advance(self.db, now)
+                due = advance(self.db, now)
                 return response(session, {1: now}) + b"".join(notify(*event) for event in due)
         if method == 21:
             return b"".join(self.enter_world()) + response(session, {0: 0})
@@ -107,9 +116,15 @@ class LocalSession:
         if method == 1951:
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
-                due = economy.advance(self.db, now) + roster.advance(self.db, now)
+                due = advance(self.db, now)
                 return (response(session, {0: 0}) + b"".join(notify(*p) for p in due)
                         + notify(1902, economy.production(self.db)))
+        if method in mapwire.READ:
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                due = advance(self.db, now)
+                answer, events = expedition.view(self.db, method, args, now)
+                return response(session, answer) + b"".join(notify(*p) for p in due + events)
         if session in self.replies:
             previous, fields, reply = self.replies[session]
             if previous != method or fields != args:
@@ -117,8 +132,12 @@ class LocalSession:
             return reply
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            due = economy.advance(self.db, now) + roster.advance(self.db, now)
-            if method in economy.REQUESTS:
+            due = advance(self.db, now)
+            if method in (2351, 2352, 2353, 2354):
+                answer, events = hospital.apply(self.db, method, args, now)
+            elif method in (5701, 5702):
+                answer, events = expedition.apply(self.db, method, args, now)
+            elif method in economy.REQUESTS:
                 answer, events = economy.apply(self.db, method, args, now)
             elif method in roster.REQUESTS:
                 answer, events = roster.apply(self.db, method, args, now)
@@ -131,8 +150,7 @@ class LocalSession:
             if answer[0] == 0:
                 if method in (2811, 2817, 2704):
                     economy.auto_assign(self.db)
-                if method in (2702, 2703, 2704, 2801, 2811, 2817):
-                    quests.update(self.db)
+                quests.update(self.db)
             result = response(session, answer) + b"".join(notify(*p) for p in events)
             notifications = b"".join(notify(*p) for p in due)
         if len(self.replies) >= 256:

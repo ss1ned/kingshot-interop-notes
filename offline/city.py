@@ -1,9 +1,9 @@
 """Single-player city state. IDs refer to build 205. Rules are local choices."""
 import struct
 
-from . import economy, quests, roster, wire
+from . import economy, hospital, quests, roster, wire
 
-BUILDINGS = tuple(range(301, 310)) + (318, 321, 322, 323, 327, 329)
+BUILDINGS = tuple(range(301, 310)) + (318, 321, 322, 323, 324, 327, 329)
 FURNITURE = {(bid, config): kind for bid, (_, config, kind) in economy.SITES.items()}
 FURNITURE.update({(308, 101): 1, (309, 101): 1, (308, 103): 2, (309, 103): 2})
 BEDS = (308, 309)
@@ -110,7 +110,7 @@ def snapshot(db, now, town_level):
     yield 1651, {0: wire.message({0: b"", 1: b"", 2: 0})}
     yield 4151, economy.research(db)
     yield 2201, roster.camps(db)
-    yield 2301, {0: wire.message({0: b"", 1: 0, 2: 0}), 1: b""}
+    yield 2301, hospital.snapshot(db)
     yield 4001, roster.soldiers(db)
     yield 4303, {0: b"", 1: b""}
     yield 4402, {0: b"", 1: b"", 2: town_level, 3: 0}

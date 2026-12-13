@@ -30,7 +30,7 @@ static int emit(FILE *file, const unsigned char *p, size_t n, unsigned count) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 8 && argc != 9) return 2;
+    if (argc != 8 && argc != 9 && argc != 10) return 2;
     fprintf(stderr, "Starting isolated CPython on simulator\n");
     PyPreConfig pre;
     PyPreConfig_InitIsolatedConfig(&pre);
@@ -38,6 +38,8 @@ int main(int argc, char **argv) {
     check_status(Py_PreInitialize(&pre));
     PyConfig cfg;
     PyConfig_InitIsolatedConfig(&cfg);
+    cfg.parse_argv = 0;
+    check_status(PyConfig_SetBytesArgv(&cfg, argc, argv));
     cfg.write_bytecode = 0;
     cfg.site_import = 0;
     cfg.install_signal_handlers = 0;
@@ -59,6 +61,14 @@ int main(int argc, char **argv) {
         "print(sys.platform, sys.version, sqlite3.sqlite_version, flush=True)\n"
     ) != 0) return 3;
 
+    if (argc == 10) {
+        if (strcmp(argv[9], "region")) return 8;
+        FILE *script = fopen(argv[8], "rb");
+        if (!script) return 9;
+        int rc = PyRun_SimpleFileEx(script, argv[8], 1);
+        if (Py_FinalizeEx() < 0) return 7;
+        return rc ? 10 : 0;
+    }
     int status = 4;
     FILE *out = fopen(argv[7], "wb");
     if (!out) return 5;

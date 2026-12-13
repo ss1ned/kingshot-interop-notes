@@ -179,7 +179,10 @@ def request(payload):
         raise ValueError("request requires type and session")
     method = header[0]
     fields = {}
-    if method == 2702:
+    from . import mapwire
+    if method in mapwire.COMMANDS:
+        fields, rest = mapwire.read(method, rest)
+    elif method == 2702:
         fields, rest = read_ints(rest, {0, 1, 2})
         if 0 not in fields or fields.get(1, 0) not in (0, 1) or fields.get(2, 0) < 0:
             raise ValueError("invalid upgrade")
