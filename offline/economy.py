@@ -1,5 +1,5 @@
 """Local production, worker assignment, and laboratory. Clock is UTC seconds."""
-from . import wire
+from . import wire, goals
 
 # building -> (resource, configuration ID, furniture type)
 SITES = {302: (103, 401, 24), 303: (104, 501, 30),
@@ -95,6 +95,7 @@ def research(db):
 
 
 def finish(db, key):
+    goals.add(db, "research", 1)
     db.execute("INSERT OR REPLACE INTO science VALUES(?,?)", divmod(key, 10))
     db.execute("DELETE FROM lab")
     return 4152, {0: key}

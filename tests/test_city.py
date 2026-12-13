@@ -40,7 +40,7 @@ class CityTests(unittest.TestCase):
         self.assertEqual(tags(b"".join(self.before)), [
             33, 1010, 4603, 1101, 1901, 1301, 1801, 2950, 3603, 3607, 8001, 1401,
             3701, 7226, 30642, 1651, 4151, 2201, 2301, 4001, 4303, 4402, 4502,
-            3951, 3051, 3351, 2851, 2855, 2752, 2750])
+            3951, 5171, 5183, 5177, 5283, 5651, 6501, 2401, 3051, 3351, 2851, 2855, 2752, 2750])
         self.assertEqual(tags(self.call(2813, 1)), [3051, 3351, 2851, 2855, None])
         self.assertEqual(self.db.execute("SELECT count(*) FROM buildings").fetchone(), (16,))
 
@@ -98,7 +98,7 @@ class CityTests(unittest.TestCase):
                 (2703, {0: 305, 1: 301, 2: 4}), (21, None)]
             result = list(frames(roundtrip(b"".join(packet(m, i, a)
                                  for i, (m, a) in enumerate(messages)), path)))
-            self.assertEqual(result[5], result[-26])
+            self.assertEqual(result[5], result[-33])
             with open_guest(folder) as guest:
                 db = guest.session.db
                 self.assertEqual(db.execute("SELECT heat,boost,flag,auto_send FROM city").fetchone(),

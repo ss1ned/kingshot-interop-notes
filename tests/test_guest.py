@@ -18,7 +18,7 @@ class GuestTests(unittest.TestCase):
                 identity = guest.profile_id
                 self.assertRegex(identity, r"^[0-9a-f]{32}$")
                 before = guest.initial_messages
-                self.assertEqual(len(before), 30)
+                self.assertEqual(len(before), 37)
                 self.assertIn("Гость".encode(), wire.unpack(before[1][2:]))
                 self.assertNotIn(identity.encode(), b"".join(before))
                 request = wire.frame({0: 2702, 1: 12}, {0: 301, 1: 0, 2: 1})

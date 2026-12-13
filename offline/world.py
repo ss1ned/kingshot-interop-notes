@@ -2,7 +2,7 @@
 import os
 import time
 
-from . import city, economy, expedition, hospital, mapwire, quests, roster, wire
+from . import city, community, goals, economy, expedition, hospital, mapwire, quests, roster, wire
 from .city import BUILDINGS
 
 BALANCE = 999_999_999
@@ -31,6 +31,8 @@ def initialize(db, nickname="Offline"):
     expedition.initialize(db)
     hospital.initialize(db)
     quests.initialize(db)
+    community.initialize(db)
+    goals.initialize(db, now)
     db.commit()
 
 
@@ -42,20 +44,28 @@ def response(session, fields):
     return wire.frame({1: session}, fields)
 
 
-def snapshot(db, now):
+def profile(db, now):
     created, = db.execute("SELECT created FROM world WHERE id=1").fetchone()
     nickname, = db.execute("SELECT nickname FROM guest WHERE world_id=1").fetchone()
-    yield notify(33, {0: created, 1: now, 2: 0, 3: created, 4: now - now % 86400, 5: 0, 6: 0})
+    image, show = db.execute("SELECT image,show_origin FROM identity_state").fetchone()
     town_level, = db.execute("SELECT level FROM buildings WHERE bid=301").fetchone()
     # Entirely synthetic single-player identity. No account or device data.
-    yield notify(1010, {
-        0: nickname.encode("utf-8"), 1: 1, 2: 0, 3: 1, 4: 0, 5: 1, 6: False, 7: 1, 8: created,
+    return {
+        0: nickname.encode("utf-8"), 1: 1, 2: 0, 3: 1, 4: community.power(db), 5: 1, 6: False, 7: image, 8: created,
         9: 0, 10: b"", 11: 1, 12: b"", 13: 0, 14: town_level, 15: b"", 16: 1,
         17: created, 18: 0, 19: 0, 20: 0, 21: 0, 22: 0, 23: 0, 24: False,
         25: False, 26: 0, 27: 1, 28: 0, 29: b"", 32: wire.message({0: 0, 1: b""}),
         33: 0, 34: 0, 35: 0, 36: 0, 37: wire.message({0: 0, 1: 0, 2: 0}),
-        38: 1, 39: False,
-    })
+        38: 1, 39: bool(show),
+    }
+
+
+def snapshot(db, now):
+    created, = db.execute("SELECT created FROM world WHERE id=1").fetchone()
+    yield notify(33, {0: created, 1: now, 2: 0, 3: created, 4: now - now % 86400, 5: 0, 6: 0})
+    base = profile(db, now)
+    town_level = base[14]
+    yield notify(1010, base)
     yield notify(4603, {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: b"", 6: created, 7: 0})
     yield notify(1101, quests.backpack(db))
     yield notify(1901, economy.production(db))
@@ -72,6 +82,7 @@ def snapshot(db, now):
 
 
 def advance(db, now):
+    goals.rollover(db, now)
     events = economy.advance(db, now) + roster.advance(db, now)
     events += hospital.advance(db, now) + expedition.advance(db, now)
     if events:
@@ -119,6 +130,12 @@ class LocalSession:
                 due = advance(self.db, now)
                 return (response(session, {0: 0}) + b"".join(notify(*p) for p in due)
                         + notify(1902, economy.production(self.db)))
+        if method in community.READ:
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                due = advance(self.db, now)
+                answer, events = community.apply(self.db, method, args, now, profile)
+                return response(session, answer) + b"".join(notify(*p) for p in due + events)
         if method in mapwire.READ:
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
@@ -133,7 +150,11 @@ class LocalSession:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             due = advance(self.db, now)
-            if method in (2351, 2352, 2353, 2354):
+            if method in community.FORMATS:
+                answer, events = community.apply(self.db, method, args, now, profile)
+            elif method in goals.METHODS:
+                answer, events = goals.claim(self.db, method, args)
+            elif method in (2351, 2352, 2353, 2354):
                 answer, events = hospital.apply(self.db, method, args, now)
             elif method in (5701, 5702):
                 answer, events = expedition.apply(self.db, method, args, now)
@@ -150,6 +171,9 @@ class LocalSession:
             if answer[0] == 0:
                 if method in (2811, 2817, 2704):
                     economy.auto_assign(self.db)
+                if method == 2702:
+                    goals.grow(self.db)
+                    goals.add(self.db, "upgrade", 1)
                 quests.update(self.db)
             result = response(session, answer) + b"".join(notify(*p) for p in events)
             notifications = b"".join(notify(*p) for p in due)

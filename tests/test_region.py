@@ -53,7 +53,7 @@ class RegionTests(unittest.TestCase):
         return self.cmd(22)
 
     def test_region_scenario(self):
-        self.assertEqual(len(list(frames(run(self.folder/"region")))), 118)
+        self.assertEqual(len(list(frames(run(self.folder/"region")))), 128)
 
     def test_loss_and_cooldown(self):
         self.train(4)

@@ -70,7 +70,7 @@ def build(device, simulator, output):
     files[bundle + "/Info.plist"] = plistlib.dumps(dict(
         AvailableLibraries=libs, CFBundlePackageType="XFWK", XCFrameworkFormatVersion="1.0"))
     for module in ("__init__", "mobile", "wire", "guest", "world", "city", "economy", "quests", "roster", "expedition",
-                   "hospital", "mapwire"):
+                   "hospital", "mapwire", "community", "goals"):
         files[f"python/offline/{module}.py"] = (
             ROOT / "offline" / (module + ".py")).read_bytes()
     files["README.md"] = (ROOT / "ios/README.md").read_bytes()

@@ -1,4 +1,4 @@
-"""Read-only checks for a specific iOS IPA and optional Android XAPK. No app execution."""
+"""Read-only checks for a specific iOS IPA and optional Android APKS or XAPK. No app execution."""
 import argparse
 from collections import Counter
 from contextlib import ExitStack
@@ -83,7 +83,7 @@ def inventory(index, files):
     return {**stats, "scenes": scenes}, missing
 
 
-def fingerprints(archive, platform):
+def fingerprints(archive, platform, schema_data=None):
     name, = [n for n in archive.namelist() if "/luapackage_64_" in n]
     raw = known_file(archive, name, LUA[platform], 41_000_000)
     packed, original = struct.unpack_from(">II", raw, 38)
@@ -112,8 +112,50 @@ def fingerprints(archive, platform):
         size, = struct.unpack_from("<I", data, start - 4)
         if identifier in result or start + size > len(data) or size < 6:
             raise ValueError("Unexpected module structure")
-        result[identifier] = sha256(memoryview(data)[start:start + size]).digest()
+        module = memoryview(data)[start:start + size]
+        result[identifier] = sha256(module).digest()
+        if schema_data is not None and identifier in ("game_proto_game_proto_c2s", "game_proto_game_proto_s2c"):
+            schema_data[identifier[-3:]] = bytes(module)
     return result
+
+
+# Split hashes are independent of compression and outer container filenames.
+SPLITS = (
+    ("base.apk", "com.run.tower.defense.apk", 20555796,
+     "62534029709fa14e5fb8db274417e087d82b70ecd7cb968f25347aee9f7c5832"),
+    ("split_config.arm64_v8a.apk", "config.arm64_v8a.apk", 38078251,
+     "0ae8c3a9cd81ab8d542a6012da6f003e8a32ca569d450e9ee0e4bc73dc84434e"),
+    ("split_game_asset.apk", "game_asset.apk", 839919374,
+     "f243d4ca33c9012a716eaf9fa642f6545ccbb37d3adb8463dae7f0e38d4507aa"),
+)
+
+
+def verify_splits(archive):
+    names = [n for n in archive.namelist() if n.lower().endswith(".apk")]
+    column = 0 if "base.apk" in names else 1
+    expected = [row[column] for row in SPLITS]
+    if sorted(names) != sorted(expected):
+        raise ValueError("Expected the three known APKs from Android 204")
+    for name, (_, _, size, digest) in zip(expected, SPLITS):
+        if archive.getinfo(name).file_size != size:
+            raise ValueError("Unexpected split size")
+        h = sha256()
+        with archive.open(name) as fp:
+            for block in iter(lambda: fp.read(1024 * 1024), b""):
+                h.update(block)
+        if h.hexdigest() != digest:
+            raise ValueError("Different split: " + name)
+    return expected
+
+
+def unity_metadata(archive, prefix):
+    names = ("ScriptingAssemblies.json", "RuntimeInitializeOnLoads.json", "boot.config")
+    if any(archive.getinfo(prefix+n).file_size > 1000000 for n in names):
+        raise ValueError("Unexpected metadata size")
+    listed, init, boot = (archive.read(prefix+n) for n in names)
+    scripts = json.loads(listed)
+    return (set(zip(scripts["names"], scripts["types"])), init,
+            {line.split("=")[0] for line in boot.decode().splitlines() if "=" in line})
 
 
 def audit(ipa, xapk=None):
@@ -124,25 +166,41 @@ def audit(ipa, xapk=None):
             raise ValueError("Expected Kingshot 1.14.28 (205)")
         index = known_file(ios, APP + "Data/resources.assets", INDEX["iOS"], 3_000_000)
         facts, absent = inventory(index, ios)
+        ios_catalog = {(g,n): flag for g,n,_,_,flag in entries(index)}
+        assemblies, init, boot = unity_metadata(ios, APP+"Data/")
         ios_hashes = fingerprints(ios, "iOS")
     results = {"iOS": dict(facts, modules=len(ios_hashes))}
     if xapk is None:
         return results
     with ExitStack() as stack:
         outer = stack.enter_context(ZipFile(xapk))
-        meta = json.loads(outer.read("manifest.json"))
-        if (meta["package_name"], meta["version_name"], str(meta["version_code"])) != (
-                "com.run.tower.defense", "1.14.27", "204"):
-            raise ValueError("Expected Kingshot Android 1.14.27 (204)")
-        main = "com.run.tower.defense.apk"
+        main, _, content = verify_splits(outer)
+        results["verified_android_splits"] = 3
         if outer.getinfo(main).file_size > 30_000_000:
             raise ValueError("Unexpected APK size")
         base = stack.enter_context(ZipFile(BytesIO(outer.read(main))))
-        assets = stack.enter_context(ZipFile(stack.enter_context(outer.open("game_asset.apk"))))
+        assets = stack.enter_context(ZipFile(stack.enter_context(outer.open(content))))
         index = known_file(base, ANDROID_INDEX, INDEX["Android"], 3_000_000)
         facts, missing = inventory(index, assets)
+        android_catalog = {(g,n): flag for g,n,_,_,flag in entries(index)}
+        common = ios_catalog.keys() & android_catalog.keys()
+        android_asm, android_init, android_boot = unity_metadata(base, "assets/bin/Data/")
+        results["comparison"] = {
+            "common_asset_keys": len(common),
+            "different_flags": sum(ios_catalog[k]!=android_catalog[k] for k in common),
+            "only_ios_keys": sorted(ios_catalog.keys()-common),
+            "only_android_keys": sorted(android_catalog.keys()-common),
+            "common_assemblies_by_name_type": len(assemblies & android_asm),
+            "only_android_assemblies": sorted(android_asm-assemblies),
+            "only_ios_assemblies": sorted(assemblies-android_asm),
+            "same_runtime_initializers": android_init == init,
+            "initializer_count": len(json.loads(init)["root"]),
+            "android_extra_boot_keys": sorted(android_boot-boot),
+        }
         hashes = fingerprints(assets, "Android")
         results["Android"] = dict(facts, modules=len(hashes))
+        results["same_schemas"] = all(
+            hashes.get(k) == ios_hashes[k] for k in ("game_proto_game_proto_c2s", "game_proto_game_proto_s2c"))
         results["same_modules"] = sum(hashes.get(k) == v for k, v in ios_hashes.items())
         results["missing_on_both"] = len(absent & missing)
         results["missing_only_on_ios"] = len(absent - missing)

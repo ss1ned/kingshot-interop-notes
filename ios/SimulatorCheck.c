@@ -62,7 +62,7 @@ int main(int argc, char **argv) {
     ) != 0) return 3;
 
     if (argc == 10) {
-        if (strcmp(argv[9], "region")) return 8;
+        if (strcmp(argv[9], "region") && strcmp(argv[9], "community")) return 8;
         FILE *script = fopen(argv[8], "rb");
         if (!script) return 9;
         int rc = PyRun_SimpleFileEx(script, argv[8], 1);
@@ -96,19 +96,19 @@ int main(int argc, char **argv) {
         goto done;
     }
     if (!guest || LocalGuestSnapshot(guest, &bytes, &length) ||
-        !emit(out, bytes, length, 30)) goto done;
+        !emit(out, bytes, length, 37)) goto done;
     if (LocalGuestUpgrade(guest, 301, 12, &bytes, &length) ||
         !emit(out, bytes, length, 2)) goto done;
     LocalGuestClose(guest);
     guest = LocalGuestOpen(argv[6], "Other");
     if (!guest || LocalGuestSnapshot(guest, &bytes, &length) ||
-        !emit(out, bytes, length, 30)) goto done;
+        !emit(out, bytes, length, 37)) goto done;
     status = 0;
 done:
     LocalGuestClose(guest);
     if (fclose(out)) status = 6;
     if (Py_FinalizeEx() < 0) status = 7;
     if (!status) puts(argc == 9 ? "PASS: 39 local commands on iOS Simulator" :
-                                  "PASS: GuestWorld on iOS Simulator, 62 frames");
+                                  "PASS: GuestWorld on iOS Simulator, 76 frames");
     return status;
 }

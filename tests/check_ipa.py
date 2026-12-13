@@ -62,15 +62,30 @@ def read_schemas(path):
         yield name, data
 
 
+def android_schemas(path):
+    from tools.audit_offline_inputs import verify_splits, fingerprints
+    modules = {}
+    with ZipFile(path) as outer:
+        _, _, content = verify_splits(outer)
+        with outer.open(content) as nested, ZipFile(nested) as assets:
+            fingerprints(assets, "Android", modules)
+    for name, (_, size, expected) in SCHEMAS.items():
+        schema = modules[name][26:26+size]
+        if hashlib.sha256(schema).hexdigest() != expected:
+            raise ValueError(f"Different Android schema: {name}")
+        yield name, schema
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("ipa", type=Path)
+    parser.add_argument("ipa", type=Path, help="iOS 205 IPA or Android 204 APKS/XAPK")
     parser.add_argument("--lua", default="lua")
     parser.add_argument("--native", type=Path, help="optional guest bridge compiled for this host")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        for name, schema in read_schemas(args.ipa):
+        read = android_schemas if args.ipa.suffix.lower() in (".apks", ".xapk") else read_schemas
+        for name, schema in read(args.ipa):
             (folder / f"{name}.sproto").write_bytes(schema)
             print(f"{name} verified: {len(schema)} bytes", flush=True)
         lua = [args.lua, ROOT / "tests/verify_schema.lua",
@@ -92,7 +107,7 @@ def main():
         before = roundtrip(requests.read_bytes()[:-len(reload_packet)], town_db)
         after = roundtrip(reload_packet, town_db)
         replies.write_bytes(before + after)
-        if len(list(frames(before + after))) != 80:
+        if len(list(frames(before + after))) != 94:
             raise ValueError("Unexpected city frame count")
         subprocess.run([*lua, replies, "tcp", "city"], check=True)
 
@@ -120,6 +135,19 @@ def main():
             raise ValueError("Region request mismatch")
         replies.write_bytes(run_region(folder / "region"))
         subprocess.run([*region, replies], check=True)
+
+        from community_run import commands as community_commands, run as run_community
+        group = [args.lua, ROOT / "tests/verify_community.lua", *lua[2:]]
+        subprocess.run([*group, "generate", requests], check=True)
+        roster_packets = list(frames(requests.read_bytes()))
+        if [request(p) for p in roster_packets] != [request(p[2:]) for p in community_commands()]:
+            raise ValueError("Community request mismatch")
+        replies.write_bytes(run_community(folder / "community"))
+        subprocess.run([*group, replies], check=True)
+        if args.native:
+            from native_guest import run
+            replies.write_bytes(run(args.native, folder / "group-host", roster_packets))
+            subprocess.run([*group, replies], check=True)
 
         # The embedded test starts from a local save and never performs online login.
         _, _, upgrade, _ = frames(payload)

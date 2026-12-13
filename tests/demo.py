@@ -33,7 +33,7 @@ def main():
                 if actual != expected:
                     raise SystemExit(f"Ошибка проверки поля «{label}»")
         count = len(list(frames(result)))
-        if count != 137:
+        if count != 151:
             raise SystemExit(f"Неожиданное число сообщений — {count}")
         print(f"Проверка пройдена. Команд — {len(steps)}, сообщений — {count}.")
     print("Временный профиль удалён. Основное сохранение не менялось.")

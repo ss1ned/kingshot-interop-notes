@@ -64,7 +64,7 @@ while pos<=#data do
         table.insert(events[key],body)
     end
 end
-assert(#answers==22 and frames==118)
+assert(#answers==22 and frames==128)
 local region=events.notify_world_mapobjs[1]
 assert(region.session==77 and region.end_flag and #region.datalist==43)
 local kinds={0,0,0}
@@ -86,4 +86,4 @@ assert(events.notify_soldier_init[2].soldier[10100]==30)
 assert(events.notify_produced_resource_init[2].data[103].count==125)
 assert(not next(events.notify_hospital_init[2].wound_soldiers))
 assert(events.notify_shelter_info[2].building_info[324].base.lv==1)
-print("PASS: 22 commands, 118 messages, 43 map objects, PvE, clinic, harvest, recall")
+print("PASS: 22 commands, 128 messages, 43 map objects, PvE, clinic, harvest, recall")

@@ -123,7 +123,7 @@ class Progress(unittest.TestCase):
         self.guest.close()
         self.open()
         output += self.guest.exchange(scenario[-1])
-        self.assertEqual(len(list(frames(output))), 137)
+        self.assertEqual(len(list(frames(output))), 151)
         self.assertEqual(output, roundtrip(b"".join(scenario), ":memory:"))
         self.assertEqual(self.one("SELECT amount FROM inventory"), 14)
         self.call(3902, 1340001, code=1)

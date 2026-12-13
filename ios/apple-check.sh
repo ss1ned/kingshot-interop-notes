@@ -80,6 +80,9 @@ xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
 xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
     "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
     "$build/region-save" "$build/region.bin" "$root/tests/region.py" region
+xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
+    "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
+    "$build/community-save" "$build/community.bin" "$root/tests/community_run.py" community
 
 python3 - "$build" <<'PY'
 import sqlite3, sys
@@ -95,7 +98,7 @@ while data:
     assert 0 < n <= len(data)-2
     frames.append(data[2:n+2])
     data=data[n+2:]
-assert len(frames)==62 and frames[5]==frames[37] and frames[29]!=frames[61]
+assert len(frames)==76 and frames[5]==frames[44] and frames[36]!=frames[75]
 print("PASS: SQLite profile and level persisted, resource notification unchanged")
 with sqlite3.connect((folder/"progress-save/world.sqlite3").as_uri()+"?mode=ro", uri=True) as db:
     assert db.execute("SELECT id,level,star FROM heroes").fetchall()==[(50000,11,2)]
@@ -112,8 +115,8 @@ while data:
     assert 0 < n <= len(data)-2
     count+=1
     data=data[n+2:]
-assert count==137
-print("PASS: 137 frames, two workers, heroes, army, research and chapter persisted")
+assert count==151
+print("PASS: 151 frames, two workers, heroes, army, research and chapter persisted")
 data=(folder/"region.bin").read_bytes()
 count=0
 while data:
@@ -121,6 +124,15 @@ while data:
     assert 0 < n <= len(data)-2
     count+=1
     data=data[n+2:]
-assert count==118
-print("PASS: 118 region messages from simulator")
+assert count==128
+print("PASS: 128 region messages from simulator")
+data=(folder/"community.bin").read_bytes()
+count=0
+while data:
+    n=int.from_bytes(data[:2],"big")
+    assert 0 < n <= len(data)-2
+    count+=1
+    data=data[n+2:]
+assert count==131
+print("PASS: 131 community messages from simulator")
 PY

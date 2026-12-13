@@ -32,5 +32,6 @@ jobs:
             build/guest-test.bin
             build/progress.bin
             build/region.bin
+            build/community.bin
           if-no-files-found: error
           retention-days: 7

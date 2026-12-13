@@ -1,7 +1,7 @@
 """Small deterministic single-player region. No remote accounts or other players."""
 import json
 import struct
-from . import wire, roster, economy, hospital
+from . import wire, community, goals, roster, economy, hospital
 from .mapwire import READ
 
 HOME = (16, 16)
@@ -47,7 +47,8 @@ def obj(db, p):
     if kind == CITY:
         name, = db.execute("SELECT nickname FROM guest").fetchone()
         level, = db.execute("SELECT level FROM buildings WHERE bid=301").fetchone()
-        row[2] = wire.message({0: 1, 1: level, 2: name.encode(), 3: 0, 4: b"", 5: 0,
+        guild = community.team(db)
+        row[2] = wire.message({0: 1, 1: level, 2: name.encode(), 3: int(bool(guild)), 4: guild[1].encode() if guild else b"", 5: 0,
                                6: 0, 7: 0, 8: 0, 9: b"", 12: 1, 15: b"", 28: b"", 29: b""})
     elif kind == RESOURCE:
         job = db.execute("SELECT id FROM marches WHERE x=? AND y=?", p).fetchone()
@@ -78,6 +79,14 @@ def march(row, now):
     else:
         result[30] = wire.message({0: config, 1: 0, 2: 0, 3: 0})
     return result
+
+
+def initial(db, now):
+    best, = db.execute("SELECT best FROM campaign").fetchone()
+    troops = wire.objects(march(row, now) for row in db.execute("SELECT * FROM marches ORDER BY id"))
+    yield 5651, {0: pt(HOME), 1: troops, 2: b"", 3: 1, 4: wire.message({0: 0}), 7: False, 13: b""}
+    yield 6501, {0: best, 1: 0, 2: b"", 3: b"", 4: 0}
+    yield 2401, {0: wire.message({0: True, 1: b"", 2: 32}), 1: b""}
 
 
 def view(db, method, a, now):
@@ -114,10 +123,7 @@ def view(db, method, a, now):
         x <= p[0] <= u and y <= p[1] <= v for (x,y),(u,v),_ in boxes)]
     session = a[1]
     troops = wire.objects(march(row, now) for row in db.execute("SELECT * FROM marches ORDER BY id"))
-    best, = db.execute("SELECT best FROM campaign").fetchone()
     return {0: 0}, [
-        (5651, {0: pt(HOME), 1: troops, 2: b"", 3: 1, 4: wire.message({0: 0}), 7: False, 13: b""}),
-        (6501, {0: best, 1: 0, 2: b"", 3: b"", 4: 0}),
         (5652, {0: session, 1: wire.objects(obj(db, p) for p in points),
                 2: True, 3: 1, 4: a.get(3, 0)}),
         (5751, {0: session, 1: troops, 2: True, 3: 1, 4: b""})]
@@ -190,6 +196,7 @@ def advance(db, now):
             continue
         if kind == ATTACK and outcome != 3:
             if outcome == 1:
+                goals.add(db, "win", 1)
                 db.execute("UPDATE campaign SET wins=wins+1,best=max(best,?)", (lv,))
                 db.execute("""INSERT INTO inventory VALUES(600002,?) ON CONFLICT(item)
                               DO UPDATE SET amount=amount+excluded.amount""", (lv,))

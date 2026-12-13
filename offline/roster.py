@@ -1,5 +1,5 @@
 """Local roster, hero progression, and three independent training queues."""
-from . import wire
+from . import wire, goals
 
 HEROES = range(50000, 50006)
 TROOPS = {10100: 321, 20100: 322, 30100: 323}
@@ -120,6 +120,7 @@ def apply(db, method, args, now):
                        (amount, amount, unit))
             db.execute("DELETE FROM training WHERE bid=?", (bid,))
             results.append({0: 0, 1: bid, 2: unit, 3: amount})
+            goals.add(db, "train", amount)
             events.append(change(unit, amount))
         return {0: 0, 1: wire.objects(results)}, events
     if method == 2255:

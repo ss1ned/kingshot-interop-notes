@@ -158,17 +158,17 @@ CITY_FIELDS = {2703: 3, 2704: 2, 2707: 2, 2712: 1, 2811: 1, 2817: 1, 8001: 2}
 
 
 CITY_FIELDS.update({1811: 2, 1812: 1, 1813: 1, 1816: 2, 1817: 2,
-                    2255: 1, 3901: 1, 3902: 1, 4052: 2, 4101: 2, 4102: 1, 4103: 1})
+                    2255: 1, 4401: 1, 4501: 1, 3901: 1, 3902: 1, 4052: 2, 4101: 2, 4102: 1, 4103: 1})
 
 
-def read_bids(data):
+def read_ids(data, limit):
     fields, rest = read_fields(data, {0}, blobs={0})
     ids = fields.get(0, b"")
     if not ids or ids[0] not in (4, 8):
-        raise ValueError("missing camp IDs")
+        raise ValueError("missing array IDs")
     width = ids[0]
-    if (len(ids)-1) % width or not 1 <= (len(ids)-1)//width <= 3:
-        raise ValueError("bad camp IDs")
+    if (len(ids)-1) % width or not 1 <= (len(ids)-1)//width <= limit:
+        raise ValueError("bad array IDs")
     return {0: tuple(int.from_bytes(ids[i:i+width], "little", signed=True)
                      for i in range(1, len(ids), width))}, rest
 
@@ -179,15 +179,17 @@ def request(payload):
         raise ValueError("request requires type and session")
     method = header[0]
     fields = {}
-    from . import mapwire
-    if method in mapwire.COMMANDS:
+    from . import mapwire, community
+    if method in community.FORMATS:
+        fields, rest = community.decode(method, rest)
+    elif method in mapwire.COMMANDS:
         fields, rest = mapwire.read(method, rest)
     elif method == 2702:
         fields, rest = read_ints(rest, {0, 1, 2})
         if 0 not in fields or fields.get(1, 0) not in (0, 1) or fields.get(2, 0) < 0:
             raise ValueError("invalid upgrade")
-    elif method == 2252:
-        fields, rest = read_bids(rest)
+    elif method in (2252, 4405):
+        fields, rest = read_ids(rest, 3 if method == 2252 else 6)
     elif method in (2801, 2251):
         keys = {0, 2, 3} if method == 2801 else {0, 1, 2}
         fields, rest = read_ints(rest, keys)
