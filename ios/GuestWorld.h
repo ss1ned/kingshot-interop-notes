@@ -19,6 +19,9 @@ LocalGuest *LocalGuestOpen(const char *save_dir, const char *initial_name);
 int LocalGuestSnapshot(LocalGuest *, const unsigned char **bytes, size_t *length);
 int LocalGuestUpgrade(LocalGuest *, int building, int operation,
                       const unsigned char **bytes, size_t *length);
+/* One local frame including its two-byte length. Output may contain several frames. */
+int LocalGuestExchange(LocalGuest *, const unsigned char *packet, size_t size,
+                       const unsigned char **bytes, size_t *length);
 void LocalGuestClose(LocalGuest *);
 
 #ifdef __cplusplus

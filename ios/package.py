@@ -39,7 +39,7 @@ def validate_archive(data, platform):
             off += width
         if platforms != [platform]:
             raise ValueError("Device and simulator archives must match target platforms")
-        for method in ("Open", "Snapshot", "Upgrade", "Close"):
+        for method in ("Open", "Snapshot", "Upgrade", "Exchange", "Close"):
             if ("_LocalGuest" + method).encode() + b"\0" not in body:
                 raise ValueError("Missing API " + method)
         found += 1
@@ -69,7 +69,7 @@ def build(device, simulator, output):
         libs.append(item)
     files[bundle + "/Info.plist"] = plistlib.dumps(dict(
         AvailableLibraries=libs, CFBundlePackageType="XFWK", XCFrameworkFormatVersion="1.0"))
-    for module in ("__init__", "mobile", "wire", "guest", "world", "city"):
+    for module in ("__init__", "mobile", "wire", "guest", "world", "city", "economy", "quests", "roster"):
         files[f"python/offline/{module}.py"] = (
             ROOT / "offline" / (module + ".py")).read_bytes()
     files["README.md"] = (ROOT / "ios/README.md").read_bytes()

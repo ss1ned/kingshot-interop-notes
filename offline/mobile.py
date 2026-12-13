@@ -12,6 +12,12 @@ class MobileWorld:
     def snapshot(self):
         return b"".join(self.world.session.enter_world())
 
+    def exchange(self, packet):
+        """Accept exactly one length-prefixed local protocol frame."""
+        if not 3 <= len(packet) <= 514 or int.from_bytes(packet[:2], "big") != len(packet)-2:
+            raise ValueError("invalid frame")
+        return self.world.session.exchange(packet[2:])
+
     def upgrade(self, building, operation):
         if building not in BUILDINGS or not 1 <= operation <= 2147483647:
             raise ValueError("Invalid local command")

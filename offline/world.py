@@ -2,7 +2,7 @@
 import os
 import time
 
-from . import city, wire
+from . import city, economy, quests, roster, wire
 from .city import BUILDINGS
 
 BALANCE = 999_999_999
@@ -24,7 +24,11 @@ def initialize(db, nickname="Offline"):
         profile_id TEXT NOT NULL, nickname TEXT NOT NULL)""")
     # A private local ID needs no platform discovery or UIKit at startup.
     db.execute("INSERT OR IGNORE INTO guest VALUES(1, ?, ?)", (os.urandom(16).hex(), nickname))
-    city.initialize(db, int(time.time()))
+    now = int(time.time())
+    city.initialize(db, now)
+    economy.initialize(db, now)
+    roster.initialize(db)
+    quests.initialize(db)
     db.commit()
 
 
@@ -51,12 +55,12 @@ def snapshot(db, now):
         38: 1, 39: False,
     })
     yield notify(4603, {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: b"", 6: created, 7: 0})
-    yield notify(1101, {0: b""})
-    yield notify(1901, {0: b""})
+    yield notify(1101, quests.backpack(db))
+    yield notify(1901, economy.production(db))
     yield notify(1301, {0: wire.objects({0: rid, 1: BALANCE} for rid in RESOURCES)})
     # A new guest owns no heroes or residents. The standard construction
     # queue is idle because this world completes upgrades immediately.
-    yield notify(1801, {0: b""})
+    yield notify(1801, roster.heroes(db))
     yield notify(2950, {0: wire.objects([{
         0: BUILD_QUEUE, 1: wire.message({1: 1, 2: 0, 3: False}),
         2: 1, 3: 0, 4: 0, 5: 0,
@@ -73,15 +77,24 @@ class LocalSession:
 
     def enter_world(self):
         with self.db:
-            self.db.execute("BEGIN")
-            notifications = tuple(snapshot(self.db, int(time.time())))
+            self.db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            economy.advance(self.db, now)
+            roster.advance(self.db, now)
+            notifications = tuple(snapshot(self.db, now))
         self.loaded = True
         return notifications
 
     def exchange(self, payload):
         method, session, args = wire.request(payload)
         if method == 22:
-            return response(session, {1: int(time.time())})
+            now = int(time.time())
+            if not self.loaded:
+                return response(session, {1: now})
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                due = economy.advance(self.db, now) + roster.advance(self.db, now)
+                return response(session, {1: now}) + b"".join(notify(*event) for event in due)
         if method == 21:
             return b"".join(self.enter_world()) + response(session, {0: 0})
         if not self.loaded:
@@ -91,6 +104,12 @@ class LocalSession:
             with self.db:
                 self.db.execute("BEGIN")
                 return b"".join(notify(*item) for item in city.population(self.db, now)) + response(session, {0: 0})
+        if method == 1951:
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                due = economy.advance(self.db, now) + roster.advance(self.db, now)
+                return (response(session, {0: 0}) + b"".join(notify(*p) for p in due)
+                        + notify(1902, economy.production(self.db)))
         if session in self.replies:
             previous, fields, reply = self.replies[session]
             if previous != method or fields != args:
@@ -98,15 +117,28 @@ class LocalSession:
             return reply
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            if method == 2702:
+            due = economy.advance(self.db, now) + roster.advance(self.db, now)
+            if method in economy.REQUESTS:
+                answer, events = economy.apply(self.db, method, args, now)
+            elif method in roster.REQUESTS:
+                answer, events = roster.apply(self.db, method, args, now)
+            elif method in quests.REQUESTS:
+                answer, events = quests.apply(self.db, method, args, now)
+            elif method == 2702:
                 answer, events = self.upgrade(args)
             else:
                 answer, events = city.apply(self.db, method, args, now)
+            if answer[0] == 0:
+                if method in (2811, 2817, 2704):
+                    economy.auto_assign(self.db)
+                if method in (2702, 2703, 2704, 2801, 2811, 2817):
+                    quests.update(self.db)
             result = response(session, answer) + b"".join(notify(*p) for p in events)
+            notifications = b"".join(notify(*p) for p in due)
         if len(self.replies) >= 256:
             del self.replies[next(iter(self.replies))]
         self.replies[session] = method, args, result
-        return result
+        return result + notifications
 
     def upgrade(self, args):
         bid, queue = args[0], args.get(2, 0)

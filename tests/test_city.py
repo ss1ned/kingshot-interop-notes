@@ -42,7 +42,7 @@ class CityTests(unittest.TestCase):
             3701, 7226, 30642, 1651, 4151, 2201, 2301, 4001, 4303, 4402, 4502,
             3951, 3051, 3351, 2851, 2855, 2752, 2750])
         self.assertEqual(tags(self.call(2813, 1)), [3051, 3351, 2851, 2855, None])
-        self.assertEqual(self.db.execute("SELECT count(*) FROM buildings").fetchone(), (9,))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM buildings").fetchone(), (15,))
 
     def test_arrivals_and_save_validation(self):
         self.assertEqual(tags(self.call(2811, 1, {0: 1})), [None, 2852])
@@ -107,7 +107,7 @@ class CityTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT health FROM welfare").fetchone(), (51.25,))
                 self.assertEqual(db.execute("SELECT level FROM furniture WHERE bid=305").fetchone(), (5,))
                 self.assertEqual(db.execute("SELECT level FROM buildings ORDER BY bid").fetchall(),
-                                 [(4,)] * 6 + [(1,), (1,), (2,)])
+                                 [(4,)] * 6 + [(1,), (1,), (2,)] + [(1,)] * 6)
                 self.assertEqual(guest.initial_messages[-1][2:], result[-2])
 
     def test_schedule_rollover(self):

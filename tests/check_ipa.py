@@ -96,6 +96,20 @@ def main():
             raise ValueError("Unexpected city frame count")
         subprocess.run([*lua, replies, "tcp", "city"], check=True)
 
+        progression = [args.lua, ROOT / "tests/verify_progress.lua", *lua[2:]]
+        subprocess.run([*progression, "generate", requests], check=True)
+        commands = requests.read_bytes()
+        from scenario import commands as simulator_commands
+        from offline.wire import request
+        if [request(p) for p in frames(commands)] != [request(p[2:]) for p in simulator_commands()]:
+            raise ValueError("Simulator and reference scenarios disagree")
+        final = list(frames(commands))[-1]
+        cut = len(commands) - len(final) - 2
+        game_db = folder / "progress.sqlite3"
+        # Restart between the last action and the second world snapshot.
+        replies.write_bytes(roundtrip(commands[:cut], game_db) + roundtrip(commands[cut:], game_db))
+        subprocess.run([*progression, replies], check=True)
+
         # The embedded test starts from a local save and never performs online login.
         _, _, upgrade, _ = frames(payload)
         with open_guest(folder) as first:
@@ -109,6 +123,9 @@ def main():
         subprocess.run([*lua, replies, "guest"], check=True)
         if args.native:
             from native_guest import run
+            replies.write_bytes(run(args.native, folder, list(frames(commands))))
+            print("Checking native city progression", flush=True)
+            subprocess.run([*progression, replies], check=True)
             replies.write_bytes(run(args.native, folder))
             print("Verifying output of the host C bridge", flush=True)
             subprocess.run([*lua, replies, "guest"], check=True)

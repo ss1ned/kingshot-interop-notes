@@ -73,6 +73,11 @@ xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
     "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
     "$build/test-save" "$build/guest-test.bin"
 
+python3 tests/scenario.py "$build/commands.bin"
+xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
+    "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
+    "$build/progress-save" "$build/progress.bin" "$build/commands.bin"
+
 python3 - "$build" <<'PY'
 import sqlite3, sys
 from pathlib import Path
@@ -89,4 +94,21 @@ while data:
     data=data[n+2:]
 assert len(frames)==62 and frames[5]==frames[37] and frames[29]!=frames[61]
 print("PASS: SQLite profile and level persisted, resource notification unchanged")
+with sqlite3.connect((folder/"progress-save/world.sqlite3").as_uri()+"?mode=ro", uri=True) as db:
+    assert db.execute("SELECT id,level,star FROM heroes").fetchall()==[(50000,11,2)]
+    assert db.execute("SELECT count FROM troops WHERE unit=10100").fetchone()==(10,)
+    assert db.execute("SELECT * FROM science").fetchall()==[(1001,1)]
+    assert db.execute("SELECT amount FROM inventory WHERE item=600002").fetchone()==(14,)
+    assert db.execute("SELECT count(*) FROM jobs").fetchone()==(2,)
+    assert db.execute("SELECT id FROM chapters").fetchall()==[(1001,)]
+    assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+data=(folder/"progress.bin").read_bytes()
+count=0
+while data:
+    n=int.from_bytes(data[:2],"big")
+    assert 0 < n <= len(data)-2
+    count+=1
+    data=data[n+2:]
+assert count==137
+print("PASS: 137 frames, two workers, heroes, army, research and chapter persisted")
 PY

@@ -5,7 +5,7 @@ from unittest.mock import patch
 import sqlite3
 
 
-def run(library, folder):
+def run(library, folder, commands=None):
     api = c.CDLL(str(Path(library).resolve()))
     handle, data, length = c.c_void_p, c.c_void_p, c.c_size_t
     out = [c.POINTER(data), c.POINTER(length)]
@@ -13,6 +13,7 @@ def run(library, folder):
     api.LocalGuestOpen.restype = handle
     api.LocalGuestSnapshot.argtypes = [handle, *out]
     api.LocalGuestUpgrade.argtypes = [handle, c.c_int, c.c_int, *out]
+    api.LocalGuestExchange.argtypes = [handle, c.c_char_p, length, *out]
     api.LocalGuestClose.argtypes = [handle]
     api.LocalGuestClose.restype = None
 
@@ -23,7 +24,7 @@ def run(library, folder):
             raise RuntimeError("guest operation failed")
         return c.string_at(buf, count.value)
 
-    save = Path(folder) / "guest-native"
+    save = Path(folder) / ("progress-native" if commands else "guest-native")
     dirname = str(save).encode("utf-8")
     with patch("socket.socket", side_effect=AssertionError("network")), \
          patch("socket.getaddrinfo", side_effect=AssertionError("DNS")):
@@ -33,6 +34,15 @@ def run(library, folder):
         if not world:
             raise RuntimeError("guest open failed")
         try:
+            if commands:
+                data_out = bytearray()
+                for index, packet in enumerate(commands):
+                    if index == len(commands)-1:
+                        api.LocalGuestClose(world)
+                        world = api.LocalGuestOpen(dirname, b"Other")
+                    framed = len(packet).to_bytes(2, "big") + packet
+                    data_out += call(api.LocalGuestExchange, world, framed, len(framed))
+                return data_out
             initial = call(api.LocalGuestSnapshot, world)
             for building, operation in [(999, 1), (301, 0)]:
                 p, n = data(), length()

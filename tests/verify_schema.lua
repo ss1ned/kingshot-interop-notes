@@ -93,7 +93,8 @@ local function world(level, session)
     assert(user.kid == 1 and user.mood.icon_id == 0 and user.glory.point == 0)
     assert(next_message("REQUEST", "notify_vip_info").vip_lv == 0)
     assert(not next(next_message("REQUEST", "notify_backpack_init").data))
-    assert(not next(next_message("REQUEST", "notify_produced_resource_init").data))
+    local production = notice("produced_resource_init").data
+    for id=102,105 do assert(production[id].count >= 0) end
     local resources = next_message("REQUEST", "notify_resource_init").data
     assert(#resources == 5)
     for i, row in ipairs(resources) do
@@ -121,7 +122,9 @@ local function world(level, session)
     assert(not next(notice("growthquests").quests))
     local chapter = notice("chapterquests")
     assert(chapter.cur_chapter == 1001)
-    for id=1340001,1340009 do assert(chapter.quests[id].progress == 0) end
+    assert(chapter.quests[1340009].progress == level)
+    assert(chapter.quests[1340004].progress == (changed and 1 or 0))
+    assert(chapter.quests[1340005].progress == (changed and 1 or 0))
     population(changed)
     local heat = notice("stove_info")
     local town = notice("shelter_info")

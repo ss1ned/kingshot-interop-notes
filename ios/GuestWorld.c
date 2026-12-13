@@ -29,17 +29,22 @@ LocalGuest *LocalGuestOpen(const char *save_dir, const char *initial_name) {
 }
 
 static int issue(LocalGuest *guest, int building, int operation,
+                 const unsigned char *packet, size_t size,
                  const unsigned char **bytes, size_t *length) {
     if (!bytes || !length) return -1;
     *bytes = NULL;
     *length = 0;
     if (!guest || !Py_IsInitialized()) return -1;
     PyGILState_STATE state = PyGILState_Ensure();
-    Py_XDECREF(guest->buffer);
-    if (operation == 0)
+    PyObject *old = guest->buffer;
+    if (packet)
+        guest->buffer = PyObject_CallMethod(guest->world, "exchange", "y#",
+                                            (const char *)packet, (Py_ssize_t)size);
+    else if (operation == 0)
         guest->buffer = PyObject_CallMethod(guest->world, "snapshot", NULL);
     else
         guest->buffer = PyObject_CallMethod(guest->world, "upgrade", "ii", building, operation);
+    Py_XDECREF(old);
     char *raw = NULL;
     Py_ssize_t count = 0;
     int status = -1;
@@ -55,7 +60,7 @@ static int issue(LocalGuest *guest, int building, int operation,
 }
 
 int LocalGuestSnapshot(LocalGuest *guest, const unsigned char **bytes, size_t *length) {
-    return issue(guest, 0, 0, bytes, length);
+    return issue(guest, 0, 0, NULL, 0, bytes, length);
 }
 
 int LocalGuestUpgrade(LocalGuest *guest, int building, int operation,
@@ -65,7 +70,17 @@ int LocalGuestUpgrade(LocalGuest *guest, int building, int operation,
         if (length) *length = 0;
         return -1;
     }
-    return issue(guest, building, operation, bytes, length);
+    return issue(guest, building, operation, NULL, 0, bytes, length);
+}
+
+int LocalGuestExchange(LocalGuest *guest, const unsigned char *packet, size_t size,
+                       const unsigned char **bytes, size_t *length) {
+    if (!packet || size < 3 || size > 514) {
+        if (bytes) *bytes = NULL;
+        if (length) *length = 0;
+        return -1;
+    }
+    return issue(guest, 0, 0, packet, size, bytes, length);
 }
 
 void LocalGuestClose(LocalGuest *guest) {

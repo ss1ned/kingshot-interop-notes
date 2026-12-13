@@ -1,15 +1,14 @@
 """Single-player city state. IDs refer to build 205. Rules are local choices."""
 import struct
 
-from . import wire
+from . import economy, quests, roster, wire
 
-BUILDINGS = tuple(range(301, 310))
-FURNITURE = {(302, 401): 24, (305, 301): 18, (308, 101): 1, (309, 101): 1}
+BUILDINGS = tuple(range(301, 310)) + (318, 321, 322, 323, 327, 329)
+FURNITURE = {(bid, config): kind for bid, (_, config, kind) in economy.SITES.items()}
+FURNITURE.update({(308, 101): 1, (309, 101): 1, (308, 103): 2, (309, 103): 2})
 BEDS = (308, 309)
 # Start of each interval in UTC seconds for local schedule group 1.
 SHIFTS = (0, 14400, 16200, 43200, 52200, 75600, 84600)
-CHAPTER = 1001
-INTRO = range(1340001, 1340010)
 
 
 def initialize(db, now):
@@ -39,17 +38,17 @@ def fid(bid, config):
     return bid * 1000 + config
 
 
-def resident(sid, home):
+def resident(sid, home, job=0):
     bed = fid(home, 101)
-    return {0: sid, 1: 1, 2: bed, 3: 0, 4: bed, 5: 0,
+    return {0: sid, 1: 2 if job else 1, 2: bed, 3: job, 4: bed, 5: 0,
             6: sid * 2, 7: sid, 8: 0, 9: False}
 
 
-def furniture(bid, config, level, occupant=None):
+def furniture(bid, config, level, occupant=None, output=0):
     seats = b"" if occupant is None else b"\x04" + occupant.to_bytes(4, "little")
     return {0: fid(bid, config), 1: wire.message({
         0: config, 1: FURNITURE[bid, config], 2: level}),
-        3: 0, 4: 0, 5: seats, 6: 0}
+        3: 0, 4: 0, 5: seats, 6: output}
 
 
 def schedule(now):
@@ -70,7 +69,8 @@ def population(db, now):
         stats.append({0: sid, **{i: struct.pack("<d", v) for i, v in enumerate(values, 1)}})
     yield 3051, {0: wire.message({0: points, 1: wire.objects(stats)}), 1: saved}
     yield 3351, schedule(now)
-    yield 2851, {0: wire.objects(resident(*row) for row in roster),
+    jobs = dict(db.execute("SELECT sid,station FROM jobs"))
+    yield 2851, {0: wire.objects(resident(sid, home, jobs.get(sid, 0)) for sid, home in roster),
                  1: wire.message({0: 0, 1: 0}), 2: bool(roster),
                  3: b"", 4: b"", 5: auto}
     yield 2855, {0: b"", 1: 0, 2: 0, 3: 0}
@@ -79,10 +79,14 @@ def population(db, now):
 def shelter(db):
     heat, boost, flag = db.execute("SELECT heat,boost,flag FROM city").fetchone()
     items = {}
+    output = economy.workplaces(db)
+    jobs = dict(db.execute("SELECT station,sid FROM jobs"))
     for bid, config, level, sid in db.execute("""
         SELECT f.bid,f.config,f.level,r.sid FROM furniture f
         LEFT JOIN residents r ON r.home=f.bid AND f.config=101 ORDER BY f.bid,f.config"""):
-        items.setdefault(bid, []).append(furniture(bid, config, level, sid))
+        station = fid(bid, config)
+        items.setdefault(bid, []).append(furniture(bid, config, level,
+                                                   jobs.get(station, sid), output.get(station, 0)))
     buildings = []
     for bid, level in db.execute("SELECT bid,level FROM buildings ORDER BY bid"):
         base = {0: level, 1: 0, 2: wire.objects(items.get(bid, ())), 3: 1}
@@ -104,14 +108,14 @@ def snapshot(db, now, town_level):
     for tag in (1401, 3701, 7226, 30642):
         yield tag, {0: b""}
     yield 1651, {0: wire.message({0: b"", 1: b"", 2: 0})}
-    yield 4151, {0: b"", 1: b""}
-    yield 2201, {0: b"", 1: False}
+    yield 4151, economy.research(db)
+    yield 2201, roster.camps(db)
     yield 2301, {0: wire.message({0: b"", 1: 0, 2: 0}), 1: b""}
-    yield 4001, {0: b"", 1: b"", 2: b"", 3: wire.message({0: b"", 1: b""})}
+    yield 4001, roster.soldiers(db)
     yield 4303, {0: b"", 1: b""}
     yield 4402, {0: b"", 1: b"", 2: town_level, 3: 0}
     yield 4502, {0: b"", 1: b""}
-    yield 3951, {0: wire.objects({0: n, 1: 0} for n in INTRO), 1: CHAPTER, 2: b"", 5: b""}
+    yield 3951, quests.snapshot(db)
     yield from population(db, now)
     heat, boost = db.execute("SELECT heat,boost FROM city").fetchone()
     yield 2752, {0: heat, 1: boost}
@@ -172,7 +176,7 @@ def apply(db, method, args, now):
         if method == 2703:
             result[1] = level
         else:
-            occupant = db.execute("SELECT sid FROM residents WHERE home=?", (a,)).fetchone()
+            occupant = db.execute("SELECT sid FROM residents WHERE home=? AND ?=101", (a, b)).fetchone()
             result[1] = wire.message(furniture(a, b, level, occupant[0] if occupant else None))
     else:
         raise ValueError("unsupported city operation")

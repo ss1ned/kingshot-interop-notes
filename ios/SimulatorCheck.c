@@ -30,7 +30,7 @@ static int emit(FILE *file, const unsigned char *p, size_t n, unsigned count) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 8) return 2;
+    if (argc != 8 && argc != 9) return 2;
     fprintf(stderr, "Starting isolated CPython on simulator\n");
     PyPreConfig pre;
     PyPreConfig_InitIsolatedConfig(&pre);
@@ -65,6 +65,26 @@ int main(int argc, char **argv) {
     LocalGuest *guest = LocalGuestOpen(argv[6], "Offline");
     const unsigned char *bytes = NULL;
     size_t length = 0;
+    if (argc == 9) {
+        FILE *input = fopen(argv[8], "rb");
+        if (!input) goto done;
+        unsigned char packet[514];
+        unsigned index = 0;
+        while (fread(packet, 1, 2, input) == 2) {
+            size_t n = packet[0] * 256U + packet[1];
+            if (!n || n > 512 || fread(packet + 2, 1, n, input) != n) break;
+            if (index == 38) {
+                LocalGuestClose(guest);
+                guest = LocalGuestOpen(argv[6], "Other");
+            }
+            if (!guest || LocalGuestExchange(guest, packet, n+2, &bytes, &length)
+                || !length || fwrite(bytes, 1, length, out) != length) break;
+            ++index;
+        }
+        if (index == 39 && feof(input) && !ferror(input)) status = 0;
+        fclose(input);
+        goto done;
+    }
     if (!guest || LocalGuestSnapshot(guest, &bytes, &length) ||
         !emit(out, bytes, length, 30)) goto done;
     if (LocalGuestUpgrade(guest, 301, 12, &bytes, &length) ||
@@ -78,6 +98,7 @@ done:
     LocalGuestClose(guest);
     if (fclose(out)) status = 6;
     if (Py_FinalizeEx() < 0) status = 7;
-    if (!status) puts("PASS: GuestWorld on iOS Simulator, 62 frames");
+    if (!status) puts(argc == 9 ? "PASS: 39 local commands on iOS Simulator" :
+                                  "PASS: GuestWorld on iOS Simulator, 62 frames");
     return status;
 }
