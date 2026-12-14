@@ -6,7 +6,7 @@ from unittest.mock import patch
 from offline import economy, wire
 from offline.guest import open_guest
 from offline.mobile import MobileWorld
-from test_offline import frames
+from test_offline import frames, roundtrip
 
 
 def login_times(data):
@@ -111,6 +111,21 @@ class ReturnTests(unittest.TestCase):
             data = b"".join(resumed.initial_messages)
             self.assertEqual(login_times(data), (self.now, self.now - 301))
             self.assertEqual(report(data), (301, {i:301 for i in range(102,106)}))
+
+    def test_partial_upgrade_is_discarded_on_disconnect(self):
+        save = self.path / "world.sqlite3"
+        load = wire.frame({0:21, 1:1})
+        upgrade = wire.frame({0:2702, 1:2}, {0:301, 1:False, 2:1})
+        first = roundtrip(load + upgrade[:-1], save)
+        self.assertEqual(len(list(frames(first))), 38)
+        self.now += 300
+        resumed = roundtrip(load, save)
+        self.assertEqual(login_times(resumed), (self.now, self.now - 300))
+        self.assertEqual(report(resumed), (300, {i:300 for i in range(102,106)}))
+        with open_guest(self.path) as profile:
+            self.assertEqual(report(b"".join(profile.initial_messages)), (0, {}))
+            level, = profile.session.db.execute("SELECT level FROM buildings WHERE bid=301").fetchone()
+            self.assertEqual(level, 1)
 
     def test_clock_rollback(self):
         with open_guest(self.path):

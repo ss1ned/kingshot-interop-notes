@@ -34,6 +34,7 @@ end
 local data,pos,count=read(arg[3]),1,0
 local responses,mail,towns,balances,upgrades=0,0,0,0,0
 local reports,stock,logins=0,0,0
+local player,vip,loads=0,0,0
 while pos<=#data do
     local p
     p,pos=string.unpack(">s2",data,pos)
@@ -43,7 +44,12 @@ while pos<=#data do
         responses=responses+1
         assert(key==responses)
         if key==7 or key==13 then assert(body.time>0) else assert(body.code==0) end
-        if key==1 or key==9 then assert(towns==(key==1 and 1 or 2)) end
+        if key==1 or key==9 then
+            -- OnLoadDataRes can read these controllers immediately at completion.
+            loads=loads+1
+            assert(logins==loads and player==loads and vip==loads and towns==loads)
+            assert(reports==loads and stock==loads and balances==loads)
+        end
         if key==3 or key==11 then assert(not next(body.reports)) end
         if key==4 or key==10 then
             for _,id in ipairs({1,2,7}) do
@@ -54,11 +60,20 @@ while pos<=#data do
         if key==5 then assert(not next(body.coverlist)) end
         if key==6 then assert(body.info.id==7 and not next(body.info.goods)) end
     elseif key=="notify_game_init" then
+        assert(logins==loads)
         logins=logins+1
         if arg[4]=="return" then
             assert(body.logout_ts==(logins==1 and 0 or 1800000000))
             assert(body.servertime==(logins==1 and 1800000000 or 1800000045))
         end
+    elseif key=="notify_base_info" then
+        assert(player==loads and logins==loads+1)
+        assert(body.uid==1 and body.kid==1 and body.lv==1 and body.nickName=="Offline")
+        player=player+1
+    elseif key=="notify_vip_info" then
+        assert(vip==loads and logins==loads+1)
+        assert(body.vip_lv==0 and body.vip_active_endtime==0)
+        vip=vip+1
     elseif key=="notify_offline_info" then
         reports=reports+1
         assert(body.dead_count==0 and body.law_point==0 and body.offline_len>=0)
@@ -100,7 +115,7 @@ while pos<=#data do
         assert(body.bid==301 and body.lv==2)
     end
 end
-assert(logins==2 and reports==2 and stock==2)
+assert(loads==2 and logins==2 and reports==2 and stock==2)
 if arg[4]=="return" then print("PASS: verified 45s away, four production deltas and five stable balances") end
 assert(count==90 and responses==13 and mail==2 and towns==2 and balances==2 and upgrades==1)
 print("PASS: 13 entry requests and 90 messages, mail, arena, shop, heartbeat and persistent city")
