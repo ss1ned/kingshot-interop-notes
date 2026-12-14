@@ -5,7 +5,7 @@ from unittest.mock import patch
 import sqlite3
 
 
-def run(library, folder, commands=None):
+def run(library, folder, commands=None, reopen_at=None):
     api = c.CDLL(str(Path(library).resolve()))
     handle, data, length = c.c_void_p, c.c_void_p, c.c_size_t
     out = [c.POINTER(data), c.POINTER(length)]
@@ -37,7 +37,7 @@ def run(library, folder, commands=None):
             if commands:
                 data_out = bytearray()
                 for index, packet in enumerate(commands):
-                    if index == len(commands)-1:
+                    if index == (len(commands)-1 if reopen_at is None else reopen_at):
                         api.LocalGuestClose(world)
                         world = api.LocalGuestOpen(dirname, b"Other")
                     framed = len(packet).to_bytes(2, "big") + packet

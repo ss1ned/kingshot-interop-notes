@@ -179,8 +179,10 @@ def request(payload):
         raise ValueError("request requires type and session")
     method = header[0]
     fields = {}
-    from . import mapwire, community
-    if method in community.FORMATS:
+    from . import mapwire, community, entry
+    if method in entry.READ:
+        fields, rest = entry.decode(method, rest)
+    elif method in community.FORMATS:
         fields, rest = community.decode(method, rest)
     elif method in mapwire.COMMANDS:
         fields, rest = mapwire.read(method, rest)

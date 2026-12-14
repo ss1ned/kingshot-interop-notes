@@ -98,6 +98,23 @@ def main():
         replies.write_bytes(roundtrip(payload, ":memory:"))
         subprocess.run([*lua, replies], check=True)
 
+        from entry_run import commands as entry_commands, REOPEN
+        from offline.wire import request
+        entry = [args.lua, ROOT / "tests/verify_entry.lua", *lua[2:]]
+        subprocess.run([*entry, "generate", requests], check=True)
+        packets = list(frames(requests.read_bytes()))
+        if [request(p) for p in packets] != [request(p[2:]) for p in entry_commands()]:
+            raise ValueError("City entry and reference requests disagree")
+        cut = sum(len(p)+2 for p in packets[:REOPEN])
+        path = folder / "entry.sqlite3"
+        data = requests.read_bytes()
+        replies.write_bytes(roundtrip(data[:cut], path) + roundtrip(data[cut:], path))
+        subprocess.run([*entry, replies], check=True)
+        if args.native:
+            from native_guest import run
+            replies.write_bytes(run(args.native, folder / "entry", packets, reopen_at=REOPEN))
+            subprocess.run([*entry, replies], check=True)
+
         # Send real schema-generated city requests, then reconnect to a reopened DB.
         subprocess.run([*lua, "generate", requests, "city"], check=True)
         city_packets = list(frames(requests.read_bytes()))
@@ -115,7 +132,6 @@ def main():
         subprocess.run([*progression, "generate", requests], check=True)
         commands = requests.read_bytes()
         from scenario import commands as simulator_commands
-        from offline.wire import request
         if [request(p) for p in frames(commands)] != [request(p[2:]) for p in simulator_commands()]:
             raise ValueError("Simulator and reference scenarios disagree")
         final = list(frames(commands))[-1]

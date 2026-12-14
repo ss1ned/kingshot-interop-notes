@@ -61,7 +61,8 @@ int main(int argc, char **argv) {
         "print(sys.platform, sys.version, sqlite3.sqlite_version, flush=True)\n"
     ) != 0) return 3;
 
-    if (argc == 10) {
+    const int entry = argc == 10 && !strcmp(argv[9], "entry");
+    if (argc == 10 && !entry) {
         if (strcmp(argv[9], "region") && strcmp(argv[9], "community")) return 8;
         FILE *script = fopen(argv[8], "rb");
         if (!script) return 9;
@@ -75,7 +76,7 @@ int main(int argc, char **argv) {
     LocalGuest *guest = LocalGuestOpen(argv[6], "Offline");
     const unsigned char *bytes = NULL;
     size_t length = 0;
-    if (argc == 9) {
+    if (argc == 9 || entry) {
         FILE *input = fopen(argv[8], "rb");
         if (!input) goto done;
         unsigned char packet[514];
@@ -83,7 +84,7 @@ int main(int argc, char **argv) {
         while (fread(packet, 1, 2, input) == 2) {
             size_t n = packet[0] * 256U + packet[1];
             if (!n || n > 512 || fread(packet + 2, 1, n, input) != n) break;
-            if (index == 38) {
+            if (index == (entry ? 8U : 38U)) {
                 LocalGuestClose(guest);
                 guest = LocalGuestOpen(argv[6], "Other");
             }
@@ -91,7 +92,7 @@ int main(int argc, char **argv) {
                 || !length || fwrite(bytes, 1, length, out) != length) break;
             ++index;
         }
-        if (index == 39 && feof(input) && !ferror(input)) status = 0;
+        if (index == (entry ? 13U : 39U) && feof(input) && !ferror(input)) status = 0;
         fclose(input);
         goto done;
     }
@@ -108,7 +109,8 @@ done:
     LocalGuestClose(guest);
     if (fclose(out)) status = 6;
     if (Py_FinalizeEx() < 0) status = 7;
-    if (!status) puts(argc == 9 ? "PASS: 39 local commands on iOS Simulator" :
+    if (!status) puts(entry ? "PASS: 13 local city entry commands on iOS Simulator" :
+                      argc == 9 ? "PASS: 39 local commands on iOS Simulator" :
                                   "PASS: GuestWorld on iOS Simulator, 76 frames");
     return status;
 }

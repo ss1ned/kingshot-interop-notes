@@ -33,5 +33,6 @@ jobs:
             build/progress.bin
             build/region.bin
             build/community.bin
+            build/entry.bin
           if-no-files-found: error
           retention-days: 7

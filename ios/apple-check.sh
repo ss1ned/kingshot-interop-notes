@@ -73,6 +73,10 @@ xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
     "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
     "$build/test-save" "$build/guest-test.bin"
 
+python3 tests/entry_run.py "$build/entry-commands.bin"
+xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
+    "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
+    "$build/entry-save" "$build/entry.bin" "$build/entry-commands.bin" entry
 python3 tests/scenario.py "$build/commands.bin"
 xcrun simctl spawn "$device" "$build/iphonesimulator/Check" "$support" \
     "$support/lib/python3.13" "$sim" "$sim/lib-dynload" "$build/GuestWorld/python" \
@@ -135,4 +139,16 @@ while data:
     data=data[n+2:]
 assert count==131
 print("PASS: 131 community messages from simulator")
+data=(folder/"entry.bin").read_bytes()
+count=0
+while data:
+    n=int.from_bytes(data[:2],"big")
+    assert 0 < n <= len(data)-2
+    count+=1
+    data=data[n+2:]
+assert count==90
+with sqlite3.connect((folder/"entry-save/world.sqlite3").as_uri()+"?mode=ro", uri=True) as db:
+    assert db.execute("SELECT level FROM buildings WHERE bid=301").fetchone()==(2,)
+    assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+print("PASS: 90 entry messages, city reopened with upgraded building")
 PY

@@ -2,7 +2,7 @@
 import os
 import time
 
-from . import city, community, goals, economy, expedition, hospital, mapwire, quests, roster, wire
+from . import city, entry, community, goals, economy, expedition, hospital, mapwire, quests, roster, wire
 from .city import BUILDINGS
 
 BALANCE = 999_999_999
@@ -130,6 +130,9 @@ class LocalSession:
                 due = advance(self.db, now)
                 return (response(session, {0: 0}) + b"".join(notify(*p) for p in due)
                         + notify(1902, economy.production(self.db)))
+        if method in entry.READ:
+            reply, notices = entry.answer(method, args)
+            return response(session, reply) + b"".join(notify(*item) for item in notices)
         if method in community.READ:
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
