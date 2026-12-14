@@ -4,6 +4,8 @@
 
 Проверены ShotKing iOS 1.14.1 (50), `com.abc.defense`, и Kingshot iOS 1.14.28 (205), `com.run.tower.defense`. Сопоставлены зависимости Mach-O, доступные имена классов Unity, нативный путь входа ShotKing и назначения соединений при отдельных запусках двух приложений на iPhone.
 
+**Обновление по ShotKing.** [Сопоставление каталогов Unity и модулей маршрутизации](shotking-routes.md) уточнило состав iOS и Android. Первоначальная ошибка чтения пакета не помешала проверить названия модулей.
+
 ## ShotKing 1.14.1
 
 - `UnityFramework` загружает `QNSDK.framework` и ссылается на `QNApiFactory`. В `UnityFramework` есть маркер `SFSdkUnityWrapper`.

@@ -36,6 +36,8 @@ python -m offline.server --save world.sqlite3
 
 ## Что известно о подключении
 
+[Сравнение HotFixConfig и маршрутов ShotKing на iOS и Android](docs/shotking-routes.md). В обеих сборках ShotKing найден дополнительный модуль WebSocket. Источник игрового адреса ShotKing остаётся неизвестным.
+
 - В ShotKing оба конфигурационных файла QNSDK и все 42 ресурса JavaScript, HTML и CSS в `QNSDK.bundle` используют заголовок `QNE1`. Все 44 тела кратны 16 байтам. Вызов `CCCrypt` в `QNH5Crypto` указывает на AES-CBC с дополнением PKCS#7. Файлы конфигурации того же размера в Android-пакете содержат другие байты. [CommonCrypto](https://github.com/Apple-FOSS-Mirror/CommonCrypto/blob/master/CommonCrypto/CommonCryptor.h)
 - `QNSdkConfigLoader` читает и расшифровывает конфигурацию из пакета, разбирает JSON и заполняет `serverBaseUrl`. Этот адрес используется при инициализации SDK. `QNDomainResolver` собирает кандидатов и обновляет адрес после успешной инициализации. SDK обслуживает вход, встроенные веб-страницы и платежи. Адрес игрового сокета Unity по этим данным остаётся неизвестным.
 - В оригинальном Kingshot выбор игрового сервера прослеживается в Lua от `LoginDefine.ReleaseServer` через `LoginHelper.InitServerTab` до `ServerProxy.OnLoginServer`. Для ShotKing известен путь настройки SDK. [Первоначальное сравнение пакетов](docs/unity-game-server-discovery.md).
