@@ -110,6 +110,9 @@ def main():
         data = requests.read_bytes()
         replies.write_bytes(roundtrip(data[:cut], path) + roundtrip(data[cut:], path))
         subprocess.run([*entry, replies], check=True)
+        from loopback_run import run as loopback
+        replies.write_bytes(loopback(folder / "loopback", data))
+        subprocess.run([*entry, replies], check=True)
         if args.native:
             from native_guest import run
             replies.write_bytes(run(args.native, folder / "entry", packets, reopen_at=REOPEN))

@@ -1,5 +1,10 @@
+import socket
 import sqlite3
+from unittest.mock import patch
+from loopback_run import run as loopback
+from offline.server import local_service
 import tempfile
+import time
 import unittest
 from itertools import permutations
 from pathlib import Path
@@ -46,6 +51,30 @@ class EntryTests(unittest.TestCase):
                              (2514, {0: 5}), (8456, {0: 2})]:
             with self.assertRaises(ValueError):
                 wire.request(wire.frame({0: method, 1: 1}, args)[2:])
+
+    def test_loopback_no_dns(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("socket.getaddrinfo", side_effect=AssertionError):
+            result = loopback(tmp, b"".join(commands()))
+            self.assertEqual(len(list(frames(result))), 90)
+
+    def test_stop_with_persistent_client(self):
+        with tempfile.TemporaryDirectory() as tmp, socket.socket() as peer:
+            with local_service(tmp) as address:
+                peer.settimeout(3)
+                peer.connect(address)
+                peer.sendall(commands()[6])
+                header = peer.recv(2)
+                self.assertEqual(len(header), 2)
+                remaining = int.from_bytes(header, "big")
+                while remaining:
+                    part = peer.recv(remaining)
+                    self.assertTrue(part)
+                    remaining -= len(part)
+                stopping = time.monotonic()
+            self.assertLess(time.monotonic()-stopping, 3)
+            self.assertEqual(peer.recv(1), b"")
+            with local_service(tmp) as new_address:
+                self.assertEqual(new_address[0], "127.0.0.1")
 
     def test_tcp_reopen(self):
         with tempfile.TemporaryDirectory() as tmp:

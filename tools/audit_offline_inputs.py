@@ -83,7 +83,7 @@ def inventory(index, files):
     return {**stats, "scenes": scenes}, missing
 
 
-def fingerprints(archive, platform, schema_data=None):
+def fingerprints(archive, platform, schema_data=None, visit=None):
     name, = [n for n in archive.namelist() if "/luapackage_64_" in n]
     raw = known_file(archive, name, LUA[platform], 41_000_000)
     packed, original = struct.unpack_from(">II", raw, 38)
@@ -114,6 +114,8 @@ def fingerprints(archive, platform, schema_data=None):
             raise ValueError("Unexpected module structure")
         module = memoryview(data)[start:start + size]
         result[identifier] = sha256(module).digest()
+        if visit is not None:
+            visit(identifier, bytes(module))
         if schema_data is not None and identifier in ("game_proto_game_proto_c2s", "game_proto_game_proto_s2c"):
             schema_data[identifier[-3:]] = bytes(module)
     return result

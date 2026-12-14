@@ -54,7 +54,10 @@ int main(int argc, char **argv) {
         "sys.stderr = open(2, 'w', encoding='utf-8', closefd=False, buffering=1)\n"
         "sys.stdout = open(1, 'w', encoding='utf-8', closefd=False, buffering=1)\n"
         "assert sys.platform == 'ios', sys.platform\n"
+        "allow_loopback = len(sys.argv) == 10 and sys.argv[9] == 'loopback'\n"
         "def no_network(event, args):\n"
+        "    if allow_loopback and event == 'socket.__new__' and args[1:3] == (2, 1): return\n"
+        "    if allow_loopback and event in ('socket.bind', 'socket.connect') and args[1][0] == '127.0.0.1': return\n"
         "    if event.startswith('socket.'): raise RuntimeError('unexpected socket')\n"
         "sys.addaudithook(no_network)\n"
         "import offline.mobile, sqlite3\n"
@@ -63,7 +66,7 @@ int main(int argc, char **argv) {
 
     const int entry = argc == 10 && !strcmp(argv[9], "entry");
     if (argc == 10 && !entry) {
-        if (strcmp(argv[9], "region") && strcmp(argv[9], "community")) return 8;
+        if (strcmp(argv[9], "region") && strcmp(argv[9], "community") && strcmp(argv[9], "loopback")) return 8;
         FILE *script = fopen(argv[8], "rb");
         if (!script) return 9;
         int rc = PyRun_SimpleFileEx(script, argv[8], 1);
