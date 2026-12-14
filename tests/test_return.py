@@ -9,6 +9,14 @@ from offline.mobile import MobileWorld
 from test_offline import frames
 
 
+def login_times(data):
+    header, body = wire.read_ints(wire.unpack(next(frames(data))), {0, 1})
+    assert header[0] == 33
+    fields, tail = wire.read_ints(body, range(7))
+    assert not any(tail)
+    return fields[1], fields[5]
+
+
 def report(data):
     notices = []
     for p in frames(data):
@@ -44,6 +52,21 @@ class ReturnTests(unittest.TestCase):
         self.addCleanup(host.close)
         return host
 
+    def test_idle_listener_is_not_a_previous_visit(self):
+        from offline.server import WorldServer
+        from offline.world import LocalSession
+        with WorldServer(0, self.path / "world.sqlite3") as server:
+            self.now += 360
+            guest = LocalSession(server.db)
+            data = b"".join(guest.enter_world())
+            self.assertEqual(login_times(data), (self.now, 0))
+            self.assertEqual(report(data), (0, {}))
+            guest.leave_world()
+        self.now += 300
+        data = self.open().snapshot()
+        self.assertEqual(login_times(data), (self.now, self.now - 300))
+        self.assertEqual(report(data), (300, {i:300 for i in range(102,106)}))
+
     def test_only_time_away_and_no_duplicate(self):
         with open_guest(self.path) as profile:
             self.assertEqual(report(b"".join(profile.initial_messages)), (0, {}))
@@ -52,8 +75,12 @@ class ReturnTests(unittest.TestCase):
         host = self.open()
         self.now += 5
         load = wire.frame({0:21, 1:1})
-        self.assertEqual(report(host.exchange(load)), (45, {i:45 for i in range(102,106)}))
-        self.assertEqual(report(host.snapshot()), (0, {}))
+        data = host.exchange(load)
+        self.assertEqual(login_times(data), (self.now, self.now - 50))
+        self.assertEqual(report(data), (45, {i:45 for i in range(102,106)}))
+        again = host.snapshot()
+        self.assertEqual(login_times(again), login_times(data))
+        self.assertEqual(report(again), (0, {}))
         self.assertEqual(report(host.exchange(wire.frame({0:2813,1:2}))), (0, {}))
         _, stock = economy.production_point(host.world.session.db)
         self.assertEqual(stock, {i:67 for i in range(102,106)})
@@ -72,6 +99,18 @@ class ReturnTests(unittest.TestCase):
         self.now += 60
         with open_guest(self.path) as profile:
             self.assertEqual(report(b"".join(profile.initial_messages)), (60, {104:3}))
+
+    def test_pre_visit_marker_save(self):
+        with open_guest(self.path) as profile:
+            identity = profile.profile_id
+            with profile.session.db as db:
+                db.execute("DROP TABLE visits")
+        self.now += 301
+        with open_guest(self.path) as resumed:
+            self.assertEqual(resumed.profile_id, identity)
+            data = b"".join(resumed.initial_messages)
+            self.assertEqual(login_times(data), (self.now, self.now - 301))
+            self.assertEqual(report(data), (301, {i:301 for i in range(102,106)}))
 
     def test_clock_rollback(self):
         with open_guest(self.path):

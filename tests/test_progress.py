@@ -124,7 +124,11 @@ class Progress(unittest.TestCase):
         self.open()
         output += self.guest.exchange(scenario[-1])
         self.assertEqual(len(list(frames(output))), 151)
-        self.assertEqual(output, roundtrip(b"".join(scenario), ":memory:"))
+        # Compare the same two visits on both transports, including logout_ts.
+        save = self.folder / "tcp.sqlite3"
+        tcp = roundtrip(b"".join(scenario[:-1]), save)
+        tcp += roundtrip(scenario[-1], save)
+        self.assertEqual(output, tcp)
         self.assertEqual(self.one("SELECT amount FROM inventory"), 14)
         self.call(3902, 1340001, code=1)
         self.call(3902, 1340101, code=1)

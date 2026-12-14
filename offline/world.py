@@ -22,6 +22,10 @@ def initialize(db, nickname="Offline"):
     db.execute("""CREATE TABLE IF NOT EXISTS guest(
         world_id INTEGER PRIMARY KEY CHECK(world_id = 1),
         profile_id TEXT NOT NULL, nickname TEXT NOT NULL)""")
+    # Older saves already have a guest and a production timestamp. An unused
+    # TCP listener, on the other hand, must not count as a prior visit.
+    db.execute("CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY, entered INTEGER NOT NULL)")
+    db.execute("INSERT OR IGNORE INTO visits SELECT 1, EXISTS(SELECT 1 FROM guest)")
     # A private local ID needs no platform discovery or UIKit at startup.
     db.execute("INSERT OR IGNORE INTO guest VALUES(1, ?, ?)", (os.urandom(16).hex(), nickname))
     now = int(time.time())
@@ -60,9 +64,9 @@ def profile(db, now):
     }
 
 
-def snapshot(db, now, report=None):
+def snapshot(db, now, report=None, logout_ts=0):
     created, = db.execute("SELECT created FROM world WHERE id=1").fetchone()
-    yield notify(33, {0: created, 1: now, 2: 0, 3: created, 4: now - now % 86400, 5: 0, 6: 0})
+    yield notify(33, {0: created, 1: now, 2: 0, 3: created, 4: now - now % 86400, 5: min(logout_ts, now), 6: 0})
     base = profile(db, now)
     town_level = base[14]
     yield notify(1010, base)
@@ -95,6 +99,7 @@ class LocalSession:
         self.db = db
         self.loaded = False
         self.replies = {}
+        self.logout_ts = 0
         self._pending_report = None
 
     def enter_world(self, *, prepare_only=False):
@@ -105,9 +110,17 @@ class LocalSession:
             before = economy.production_point(self.db) if not self.loaded else None
             advance(self.db, now)
             report = self._pending_report
+            logout_ts = self.logout_ts
             if before is not None:
-                report = economy.return_summary(self.db, before, now)
-            notifications = () if prepare_only else tuple(snapshot(self.db, now, report))
+                visited, = self.db.execute("SELECT entered FROM visits WHERE id=1").fetchone()
+                if visited:
+                    logout_ts = min(before[0], now)
+                    report = economy.return_summary(self.db, before, now)
+                else:
+                    logout_ts = 0
+                    self.db.execute("UPDATE visits SET entered=1 WHERE id=1")
+            notifications = () if prepare_only else tuple(snapshot(self.db, now, report, logout_ts))
+        self.logout_ts = logout_ts
         self.loaded = True
         self._pending_report = report if prepare_only else None
         return notifications

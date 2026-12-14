@@ -33,7 +33,7 @@ if arg[3]=="generate" then
 end
 local data,pos,count=read(arg[3]),1,0
 local responses,mail,towns,balances,upgrades=0,0,0,0,0
-local reports,stock=0,0
+local reports,stock,logins=0,0,0
 while pos<=#data do
     local p
     p,pos=string.unpack(">s2",data,pos)
@@ -53,6 +53,12 @@ while pos<=#data do
         end
         if key==5 then assert(not next(body.coverlist)) end
         if key==6 then assert(body.info.id==7 and not next(body.info.goods)) end
+    elseif key=="notify_game_init" then
+        logins=logins+1
+        if arg[4]=="return" then
+            assert(body.logout_ts==(logins==1 and 0 or 1800000000))
+            assert(body.servertime==(logins==1 and 1800000000 or 1800000045))
+        end
     elseif key=="notify_offline_info" then
         reports=reports+1
         assert(body.dead_count==0 and body.law_point==0 and body.offline_len>=0)
@@ -94,7 +100,7 @@ while pos<=#data do
         assert(body.bid==301 and body.lv==2)
     end
 end
-assert(reports==2 and stock==2)
+assert(logins==2 and reports==2 and stock==2)
 if arg[4]=="return" then print("PASS: verified 45s away, four production deltas and five stable balances") end
 assert(count==90 and responses==13 and mail==2 and towns==2 and balances==2 and upgrades==1)
 print("PASS: 13 entry requests and 90 messages, mail, arena, shop, heartbeat and persistent city")
