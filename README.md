@@ -36,6 +36,8 @@ python -m offline.server --save world.sqlite3
 
 ## Что известно о подключении
 
+[Проверка SFSdk и WebSocketProxy в ShotKing](docs/shotking-sdk-transport.md). На iPhone подтверждена инициализация SDK до окна входа. Передача игрового адреса в Unity не установлена.
+
 [Сравнение HotFixConfig и маршрутов ShotKing на iOS и Android](docs/shotking-routes.md). В обеих сборках ShotKing найден дополнительный модуль WebSocket. Источник игрового адреса ShotKing остаётся неизвестным.
 
 - В ShotKing оба конфигурационных файла QNSDK и все 42 ресурса JavaScript, HTML и CSS в `QNSDK.bundle` используют заголовок `QNE1`. Все 44 тела кратны 16 байтам. Вызов `CCCrypt` в `QNH5Crypto` указывает на AES-CBC с дополнением PKCS#7. Файлы конфигурации того же размера в Android-пакете содержат другие байты. [CommonCrypto](https://github.com/Apple-FOSS-Mirror/CommonCrypto/blob/master/CommonCrypto/CommonCryptor.h)

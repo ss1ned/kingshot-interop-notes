@@ -72,6 +72,20 @@ def shot_catalog(package):
     return catalog
 
 
+# Fixed names distinguish the similarly named transports. No address or account data.
+COMPONENTS = {
+    "CenturyGame.GameFramework.WebSocketProxy", "UnityWebSocket.WebSocketManager",
+    "UnityWebSocket.WebSocket", "com.fpnn.WebSocketClient", "com.fpnn.WebSocketReceiver",
+    "com.fpnn.TCPClient", "com.fpnn.rtm.RTMClient", "sfgame.SFSdk", "sfgame.SFSdkMono",
+    "sfgame.Android.SFSdkUtilsAndroid", "sfgame.IOS.SFSdkUtilsIOS",
+    "CenturyGame_GameFramework_WebSocketProxyWrap", "sfgame_SFSdkWrap",
+}
+
+
+def component_name(script):
+    return ".".join(s for s in (script.m_Namespace, script.m_ClassName) if s)
+
+
 def features(package, catalog, android=False):
     paths = package.namelist()
     if android:
@@ -80,13 +94,16 @@ def features(package, catalog, android=False):
     else:
         managers = package.read(APP + "Data/globalgamemanagers.assets")
     env = UnityPy.load(managers)
-    scripts = {obj.path_id: obj.read().m_ClassName for obj in env.objects
-               if obj.type.name == "MonoScript"}
+    metadata = {obj.path_id: obj.read() for obj in env.objects if obj.type.name == "MonoScript"}
+    scripts = {key: obj.m_ClassName for key, obj in metadata.items()}
+    component_assemblies = {component_name(obj): obj.m_AssemblyName for obj in metadata.values()
+                            if component_name(obj) in COMPONENTS}
     assemblies, = [n for n in paths if n.endswith("/ScriptingAssemblies.json")]
     names = json.loads(package.read(assemblies))["names"]
     sdk = [n for n in paths if n.endswith("/qnsdk_config.json")]
     result = {
         "modules": len(catalog),
+        "component_assemblies": component_assemblies,
         "selected_modules": sorted(MODULES & {k.rsplit("_", 1)[-1] for k in catalog}),
         "selected_classes": sorted(CLASSES & set(scripts.values())),
         "websocket_runtime": "UnityWebSocket.Runtime.dll" in names,
@@ -94,6 +111,10 @@ def features(package, catalog, android=False):
         "has_server_txt": any(n.endswith("/server.txt") for n in paths),
     }
     if not android:
+        startup = json.loads(package.read(APP + "Data/RuntimeInitializeOnLoads.json"))["root"]
+        result["named_initializers"] = sum(
+            row.get("className") in {c.rsplit(".", 1)[-1] for c in COMPONENTS} for row in startup)
+        attached = set()
         configs = []
         components = references = hotfix_count = null_scripts = 0
         assets = [n for n in paths if n.startswith(APP+"Data/") and re.fullmatch(
@@ -116,12 +137,15 @@ def features(package, catalog, android=False):
                     continue
                 script = scripts.get(path_id)
                 references += int(script is not None)
+                if script and component_name(metadata[path_id]) in COMPONENTS:
+                    attached.add(component_name(metadata[path_id]))
                 if script == "ConfigData":
                     configs.append(body)
                 if script == "HotFixConfig":
                     hotfix_count += 1
         result["serialized_scan"] = {
             "files": len(assets), "behaviours": components, "resolved_scripts": references,
+            "attached_components": sorted(attached),
             "hotfix_config_instances": hotfix_count, "null_script_refs": null_scripts,
         }
         config, = configs
@@ -131,7 +155,41 @@ def features(package, catalog, android=False):
     return result
 
 
-def compare(ipa, shot, apk=None):
+def sdk_summary(package):
+    """Count direct calls to a fixed set of SDK interfaces in the known Android APK."""
+    from apkutils2.dex.dexparser import DexFile
+
+    dex = DexFile(package.read("classes.dex"), True)
+    wrappers = [c for c in dex.classes if c.name.startswith(b"com/unity3d/sdk/")]
+    checks = {
+        ("SFSdkWrapper", "install", "QNApiFactory", "initApp"): "sdk_init",
+        ("SFAccountWrapper", "login", "QNApiFactory", "login"): "sdk_login",
+        ("SFAccountWrapper", "sendCallback", "SFSDKUnityCallBack", "onCommonResult"): "account_result",
+        ("SFSdkWrapper", "sendCallback", "SFSDKUnityCallBack", "onCommonResult"): "sdk_result",
+        ("SFSdkWrapper", "logUserInfoUpdate", "QNApiFactory", "uploadRole"): "role_update",
+    }
+    found = dict.fromkeys(checks.values(), False)
+    methods = ws_calls = 0
+    for wrapper in wrappers:
+        wrapper.parseData()
+        name = wrapper.name.rsplit(b"/", 1)[-1].decode()
+        for method in wrapper.data.methods:
+            methods += 1
+            if not method.code:
+                continue
+            for op in method.code.bytecode:
+                if not (0x6e <= op.opcode <= 0x72 or 0x74 <= op.opcode <= 0x78):
+                    continue
+                owner, member, _ = dex.method_id(op.args[0]).triple()
+                ws_calls += int(b"websocket" in owner.lower() or b"websocket" in member.lower())
+                key = (name, method.id.name.decode(), owner.rsplit(b"/", 1)[-1].decode(), member.decode())
+                if key in checks:
+                    found[checks[key]] = True
+    return {"wrapper_classes": len(wrappers), "method_entries": methods,
+            "named_websocket_calls": ws_calls, "direct_calls": found}
+
+
+def compare(ipa, shot, apk=None, inspect_sdk=False):
     with checked(ipa, IPA_DIGEST) as z:
         labels = {}
 
@@ -151,6 +209,8 @@ def compare(ipa, shot, apk=None):
         with checked(apk, SHOT_ANDROID) as z:
             android = shot_catalog(z)
             result["shotking_android"] = features(z, android, android=True)
+            if inspect_sdk:
+                result["android_sdk_summary"] = sdk_summary(z)
         common = android.keys() & ios.keys()
         result["shotking_cross_platform"] = {
             "shared_names": len(common),
@@ -165,5 +225,8 @@ if __name__ == "__main__":
     cli.add_argument("kingshot", type=Path)
     cli.add_argument("shotking", type=Path)
     cli.add_argument("--shotking-apk", type=Path)
+    cli.add_argument("--sdk-summary", action="store_true", help="Include Android wrapper counts (apkutils2)")
     args = cli.parse_args()
-    print(json.dumps(compare(args.kingshot, args.shotking, args.shotking_apk), indent=2))
+    if args.sdk_summary and not args.shotking_apk:
+        cli.error("--sdk-summary needs --shotking-apk")
+    print(json.dumps(compare(args.kingshot, args.shotking, args.shotking_apk, args.sdk_summary), indent=2))
