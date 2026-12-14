@@ -16,7 +16,7 @@ class GuestWorld:
 
 
 @contextmanager
-def open_guest(save_dir, initial_name="Offline"):
+def open_guest(save_dir, initial_name="Offline", *, defer_snapshot=False):
     """Create a profile once, then resume it. The caller owns the save directory."""
     folder = Path(save_dir)
     folder.mkdir(parents=True, exist_ok=True)
@@ -27,6 +27,10 @@ def open_guest(save_dir, initial_name="Offline"):
             "SELECT profile_id, nickname FROM guest WHERE world_id=1"
         ).fetchone()
         session = LocalSession(db)
-        yield GuestWorld(profile_id, name, session, session.enter_world())
+        initial = session.enter_world(prepare_only=defer_snapshot)
+        try:
+            yield GuestWorld(profile_id, name, session, initial)
+        finally:
+            session.leave_world()
     finally:
         db.close()

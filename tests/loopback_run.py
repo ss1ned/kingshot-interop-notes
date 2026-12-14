@@ -4,6 +4,7 @@ import socket
 import sys
 
 from offline.server import local_service
+from offline import world
 
 
 def exchange(folder, data):
@@ -26,10 +27,24 @@ def run(folder, data):
         assert 0 < size <= 512
         cut += size+2
     assert cut < len(data)
-    before = exchange(folder, data[:cut])
-    after = exchange(folder, data[cut:])
-    assert before and after
-    return before + after
+    # Deterministic gap in the test process only. No changes to the device clock.
+    class Clock:
+        now = 1800000000
+
+        @classmethod
+        def time(cls):
+            return cls.now
+
+    previous = world.time
+    world.time = Clock
+    try:
+        before = exchange(folder, data[:cut])
+        Clock.now += 45
+        after = exchange(folder, data[cut:])
+        assert before and after
+        return before + after
+    finally:
+        world.time = previous
 
 
 if __name__ == "__main__":

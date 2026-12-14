@@ -6,7 +6,7 @@ from .wire import frame
 
 class MobileWorld:
     def __init__(self, save_dir, nickname):
-        self.owner = open_guest(save_dir, nickname)
+        self.owner = open_guest(save_dir, nickname, defer_snapshot=True)
         self.world = self.owner.__enter__()
 
     def snapshot(self):

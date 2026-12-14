@@ -33,6 +33,7 @@ if arg[3]=="generate" then
 end
 local data,pos,count=read(arg[3]),1,0
 local responses,mail,towns,balances,upgrades=0,0,0,0,0
+local reports,stock=0,0
 while pos<=#data do
     local p
     p,pos=string.unpack(">s2",data,pos)
@@ -52,6 +53,27 @@ while pos<=#data do
         end
         if key==5 then assert(not next(body.coverlist)) end
         if key==6 then assert(body.info.id==7 and not next(body.info.goods)) end
+    elseif key=="notify_offline_info" then
+        reports=reports+1
+        assert(body.dead_count==0 and body.law_point==0 and body.offline_len>=0)
+        if arg[4]=="return" then
+            if reports==1 then
+                assert(body.offline_len==0 and not next(body.items))
+            else
+                assert(body.offline_len==45)
+                local distinct=0
+                for id,item in pairs(body.items) do
+                    assert(id>=102 and id<=105 and item.id==id and item.count==45)
+                    distinct=distinct+1
+                end
+                assert(distinct==4)
+            end
+        end
+    elseif key=="notify_produced_resource_init" then
+        stock=stock+1
+        if arg[4]=="return" then
+            for id=102,105 do assert(body.data[id].count==(stock==1 and 0 or 45)) end
+        end
     elseif key=="notify_mail_type_info_syn" then
         mail=mail+1
         assert(responses==(mail==1 and 2 or 12))
@@ -72,5 +94,7 @@ while pos<=#data do
         assert(body.bid==301 and body.lv==2)
     end
 end
+assert(reports==2 and stock==2)
+if arg[4]=="return" then print("PASS: verified 45s away, four production deltas and five stable balances") end
 assert(count==90 and responses==13 and mail==2 and towns==2 and balances==2 and upgrades==1)
 print("PASS: 13 entry requests and 90 messages, mail, arena, shop, heartbeat and persistent city")

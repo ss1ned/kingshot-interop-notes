@@ -112,7 +112,7 @@ def main():
         subprocess.run([*entry, replies], check=True)
         from loopback_run import run as loopback
         replies.write_bytes(loopback(folder / "loopback", data))
-        subprocess.run([*entry, replies], check=True)
+        subprocess.run([*entry, replies, "return"], check=True)
         if args.native:
             from native_guest import run
             replies.write_bytes(run(args.native, folder / "entry", packets, reopen_at=REOPEN))

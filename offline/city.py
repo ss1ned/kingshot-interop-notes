@@ -57,7 +57,7 @@ def schedule(now):
     return {0: index + 1, 1: today + SHIFTS[index], 2: now}
 
 
-def population(db, now):
+def population(db, now, report=None):
     auto, saved = db.execute("SELECT auto_send,save_ts FROM city").fetchone()
     roster = list(db.execute("SELECT sid,home FROM residents ORDER BY sid"))
     points, = db.execute("SELECT points FROM law").fetchone()
@@ -73,7 +73,7 @@ def population(db, now):
     yield 2851, {0: wire.objects(resident(sid, home, jobs.get(sid, 0)) for sid, home in roster),
                  1: wire.message({0: 0, 1: 0}), 2: bool(roster),
                  3: b"", 4: b"", 5: auto}
-    yield 2855, {0: b"", 1: 0, 2: 0, 3: 0}
+    yield 2855, report if report is not None else {0: b"", 1: 0, 2: 0, 3: 0}
 
 
 def shelter(db):
@@ -99,7 +99,7 @@ def shelter(db):
     return {0: wire.objects(buildings), 1: flag}
 
 
-def snapshot(db, now, town_level):
+def snapshot(db, now, town_level, report=None):
     """Empty collections describe a new town. No purchases, online events or units."""
     yield 3603, {0: b"", 1: b"", 2: 0, 3: False, 4: False}
     yield 3607, {0: b""}
@@ -118,7 +118,7 @@ def snapshot(db, now, town_level):
     yield 3951, quests.snapshot(db)
     yield from community.snapshot(db)
     yield from expedition.initial(db, now)
-    yield from population(db, now)
+    yield from population(db, now, report)
     heat, boost = db.execute("SELECT heat,boost FROM city").fetchone()
     yield 2752, {0: heat, 1: boost}
     yield 2750, shelter(db)

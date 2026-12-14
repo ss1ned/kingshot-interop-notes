@@ -60,7 +60,7 @@ def profile(db, now):
     }
 
 
-def snapshot(db, now):
+def snapshot(db, now, report=None):
     created, = db.execute("SELECT created FROM world WHERE id=1").fetchone()
     yield notify(33, {0: created, 1: now, 2: 0, 3: created, 4: now - now % 86400, 5: 0, 6: 0})
     base = profile(db, now)
@@ -77,7 +77,7 @@ def snapshot(db, now):
         0: BUILD_QUEUE, 1: wire.message({1: 1, 2: 0, 3: False}),
         2: 1, 3: 0, 4: 0, 5: 0,
     }])})
-    for tag, fields in city.snapshot(db, now, town_level):
+    for tag, fields in city.snapshot(db, now, town_level, report):
         yield notify(tag, fields)
 
 
@@ -95,15 +95,32 @@ class LocalSession:
         self.db = db
         self.loaded = False
         self.replies = {}
+        self._pending_report = None
 
-    def enter_world(self):
+    def enter_world(self, *, prepare_only=False):
+        """Open once, then consume the return report on the first visible snapshot."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
+            before = economy.production_point(self.db) if not self.loaded else None
             advance(self.db, now)
-            notifications = tuple(snapshot(self.db, now))
+            report = self._pending_report
+            if before is not None:
+                report = economy.return_summary(self.db, before, now)
+            notifications = () if prepare_only else tuple(snapshot(self.db, now, report))
         self.loaded = True
+        self._pending_report = report if prepare_only else None
         return notifications
+
+    def leave_world(self):
+        """Settle active time so only the gap between sessions appears in the report."""
+        if self.loaded:
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                advance(self.db, int(time.time()))
+            self.loaded = False
+            self._pending_report = None
+            self.replies.clear()
 
     def exchange(self, payload):
         method, session, args = wire.request(payload)

@@ -45,6 +45,8 @@ class Handler(socketserver.BaseRequestHandler):
                 self.request.settimeout(0.2)
         except (ValueError, OSError):
             return
+        finally:
+            session.leave_world()
 
 
 class WorldServer(socketserver.TCPServer):

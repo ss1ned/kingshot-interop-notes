@@ -43,6 +43,25 @@ def accrue(db, now):
                     for item, base, _, extra in rates(db)])
 
 
+def production_point(db):
+    """Read the last accrual watermark and credited stock in one transaction."""
+    rows = db.execute("SELECT resource, count, stamp FROM output").fetchall()
+    return max(stamp for _, _, stamp in rows), {key: count for key, count, _ in rows}
+
+
+def return_summary(db, before, now):
+    # Only describe goods already credited by advance(). Never add them again.
+    stamp, stock = before
+    elapsed = max(0, now - stamp)
+    items = []
+    if elapsed:
+        for key, count in db.execute("SELECT resource, count FROM output ORDER BY resource"):
+            gain = count - stock[key]
+            if gain > 0:
+                items.append({0: key, 1: gain})
+    return {0: wire.objects(items), 1: 0, 2: elapsed, 3: 0}
+
+
 def production(db):
     stock = dict(db.execute("SELECT resource,count FROM output"))
     rows = []

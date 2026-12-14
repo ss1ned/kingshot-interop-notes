@@ -154,5 +154,9 @@ for label in ("entry", "loopback"):
     with sqlite3.connect((folder/f"{label}-save/world.sqlite3").as_uri()+"?mode=ro", uri=True) as db:
         assert db.execute("SELECT level FROM buildings WHERE bid=301").fetchone()==(2,)
         assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+        if label=="loopback":
+            assert db.execute("SELECT resource,count FROM output ORDER BY resource").fetchall()==[
+                (102,45),(103,45),(104,45),(105,45)]
+            print("PASS: production in 45 simulated seconds across a loopback restart")
     print(f"PASS: 90 {label} messages, city reopened with upgraded building")
 PY
