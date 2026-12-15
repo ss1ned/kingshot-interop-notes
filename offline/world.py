@@ -4,6 +4,7 @@ import time
 
 from . import city, entry, community, goals, economy, expedition, hospital, mapwire, quests, roster, wire
 from .city import BUILDINGS
+from . import recruitment
 
 BALANCE = 999_999_999
 RESOURCES = (101, 102, 103, 104, 105)
@@ -74,6 +75,8 @@ def snapshot(db, now, report=None, logout_ts=0):
     yield notify(1101, quests.backpack(db))
     yield notify(1901, economy.production(db))
     yield notify(1301, {0: wire.objects({0: rid, 1: BALANCE} for rid in RESOURCES)})
+    for tag, fields in recruitment.initial(db, now):
+        yield notify(tag, fields)
     # A new guest owns no heroes or residents. The standard construction
     # queue is idle because this world completes upgrades immediately.
     yield notify(1801, roster.heroes(db))
@@ -161,6 +164,13 @@ class LocalSession:
                 return (response(session, {0: 0}) + b"".join(notify(*p) for p in due)
                         + notify(1902, economy.production(self.db)))
         if method in entry.READ:
+            if method in (2002, 2005) and recruitment.enabled(self.db):
+                level, = self.db.execute("SELECT level FROM buildings WHERE bid=301").fetchone()
+                # Vendor config has no eligible reset_cost below level 5.
+                if level < 5 and method == 2002 and args[0] == 801:
+                    return response(session, {0: 1})
+                if level < 5 and method == 2005:
+                    args = {0: tuple(i for i in args[0] if i != 801)}
             reply, notices = entry.answer(method, args)
             return response(session, reply) + b"".join(notify(*item) for item in notices)
         if method in community.READ:
@@ -183,7 +193,9 @@ class LocalSession:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             due = advance(self.db, now)
-            if method in community.FORMATS:
+            if method in (2001, 4701):
+                answer, events = recruitment.apply(self.db, method, args, now)
+            elif method in community.FORMATS:
                 answer, events = community.apply(self.db, method, args, now, profile)
             elif method in goals.METHODS:
                 answer, events = goals.claim(self.db, method, args)
