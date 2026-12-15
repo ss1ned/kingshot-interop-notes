@@ -21,10 +21,11 @@ def check(package, lua):
         subprocess.run([*verify, "generate", requests], check=True)
         data = requests.read_bytes()
         packets = list(frames(data))
-        assert len(packets) == 6
+        assert len(packets) == 13
         with open_guest(folder) as guest:
             with guest.session.db as db:
                 enable(db)
+                db.execute("INSERT INTO inventory VALUES(600002, 5)")
         cut = len(data) - len(packets[-1]) - 2
         db_path = folder / "world.sqlite3"
         binary = roundtrip(data[:cut], db_path) + roundtrip(data[cut:], db_path)

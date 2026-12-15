@@ -90,7 +90,7 @@ local function world(level, session)
     assert(init.servertime > 0 and init.open_time <= init.servertime)
     local user = next_message("REQUEST", "notify_base_info")
     assert(user.nickName == "Offline" and user.uid == 1 and user.stove_lv == level)
-    assert(user.kid == 1 and user.mood.icon_id == 0 and user.glory.point == 0)
+    assert(user.kid == 1 and user.fid == user.uid and user.image == 1001 and user.mood == nil and user.glory.point == 0)
     assert(next_message("REQUEST", "notify_vip_info").vip_lv == 0)
     assert(not next(next_message("REQUEST", "notify_backpack_init").data))
     local production = notice("produced_resource_init").data

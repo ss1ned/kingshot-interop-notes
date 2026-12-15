@@ -36,7 +36,10 @@ def initialize(db, nickname="Offline"):
     expedition.initialize(db)
     hospital.initialize(db)
     quests.initialize(db)
+    entry.initialize(db)
     community.initialize(db)
+    if recruitment.enabled(db):
+        recruitment.ensure_timers(db)
     goals.initialize(db, now)
     db.commit()
 
@@ -57,10 +60,10 @@ def profile(db, now):
     # Entirely synthetic single-player identity. No account or device data.
     return {
         0: nickname.encode("utf-8"), 1: 1, 2: 0, 3: 1, 4: community.power(db), 5: 1, 6: False, 7: image, 8: created,
-        9: 0, 10: b"", 11: 1, 12: b"", 13: 0, 14: town_level, 15: b"", 16: 1,
+        9: 1, 10: b"", 11: 1, 12: b"", 13: 0, 14: town_level, 15: b"", 16: 1,
         17: created, 18: 0, 19: 0, 20: 0, 21: 0, 22: 0, 23: 0, 24: False,
         25: False, 26: 0, 27: 1, 28: 0, 29: b"", 32: wire.message({0: 0, 1: b""}),
-        33: 0, 34: 0, 35: 0, 36: 0, 37: wire.message({0: 0, 1: 0, 2: 0}),
+        33: 0, 34: 0, 35: 0, 36: 0,  # Omit mood until selected. Zero is not a valid icon or description.
         38: 1, 39: bool(show),
     }
 
@@ -80,10 +83,7 @@ def snapshot(db, now, report=None, logout_ts=0):
     # A new guest owns no heroes or residents. The standard construction
     # queue is idle because this world completes upgrades immediately.
     yield notify(1801, roster.heroes(db))
-    yield notify(2950, {0: wire.objects([{
-        0: BUILD_QUEUE, 1: wire.message({1: 1, 2: 0, 3: False}),
-        2: 1, 3: 0, 4: 0, 5: 0,
-    }])})
+    yield notify(2950, {0: wire.objects(entry.queues(db))})
     for tag, fields in city.snapshot(db, now, town_level, report):
         yield notify(tag, fields)
 
@@ -195,6 +195,8 @@ class LocalSession:
             due = advance(self.db, now)
             if method in (2001, 4701):
                 answer, events = recruitment.apply(self.db, method, args, now)
+            elif method in entry.WRITE:
+                answer, events = entry.apply(self.db, method, args, now)
             elif method in community.FORMATS:
                 answer, events = community.apply(self.db, method, args, now, profile)
             elif method in goals.METHODS:
@@ -210,7 +212,7 @@ class LocalSession:
             elif method in quests.REQUESTS:
                 answer, events = quests.apply(self.db, method, args, now)
             elif method == 2702:
-                answer, events = self.upgrade(args)
+                answer, events = self.upgrade(args, now)
             else:
                 answer, events = city.apply(self.db, method, args, now)
             if answer[0] == 0:
@@ -220,16 +222,21 @@ class LocalSession:
                     goals.grow(self.db)
                     goals.add(self.db, "upgrade", 1)
                 quests.update(self.db)
-            result = response(session, answer) + b"".join(notify(*p) for p in events)
+            reply = response(session, answer)
+            updates = b"".join(notify(*p) for p in events)
+            # Quick-buy success refreshes Owned immediately from the local backpack.
+            result = updates + reply if method == 2001 else reply + updates
             notifications = b"".join(notify(*p) for p in due)
         if len(self.replies) >= 256:
             del self.replies[next(iter(self.replies))]
-        self.replies[session] = method, args, result
+        # Retrying a purchase must not apply the additive inventory delta twice.
+        self.replies[session] = method, args, (reply if method == 2001 else result)
         return result + notifications
 
-    def upgrade(self, args):
+    def upgrade(self, args, now):
         bid, queue = args[0], args.get(2, 0)
-        if queue not in (0, BUILD_QUEUE) or bid not in BUILDINGS:
+        available = queue in (0, BUILD_QUEUE) or (queue == 2 and entry.queue_until(self.db) > now)
+        if not available or bid not in BUILDINGS:
             return {0: 1, 1: queue}, []
         changed = self.db.execute(
             "UPDATE buildings SET level=level+1 WHERE bid=? AND level<?",

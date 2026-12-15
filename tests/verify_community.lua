@@ -15,7 +15,7 @@ end
 cmd("loaddata")
 cmd("player_check_name",{name="Север"})
 cmd("player_modify_name",{name="Север",use_diamond=false})
-cmd("player_modify_image",{id=2})
+cmd("player_modify_image",{id=1002})
 cmd("player_set_init_kid_show",{init_kid_show=true})
 cmd("alliance_check_name",{name="Haven"})
 cmd("alliance_check_abbr",{abbr="ICE"})
@@ -62,8 +62,8 @@ while pos<=#data do
     end
 end
 assert(#results==33 and last.notify_base_info.nickName=="Север")
-assert(results[3].result.nickName=="Север" and results[4].result.image==2)
-assert(last.notify_base_info.image==2 and last.notify_base_info.init_kid_show)
+assert(results[3].result.nickName=="Север" and results[4].result.image==1002)
+assert(last.notify_base_info.image==1002 and last.notify_base_info.init_kid_show)
 assert(results[8].alliance.name=="Haven" and results[8].player.rank==5)
 assert(results[9].setting.abbr_count==1 and results[10].setting.name_count==1)
 assert(results[13].members[1].rank==5 and results[14].player.aid==1)

@@ -6,6 +6,9 @@ from . import roster, wire
 KEYS = {1: 600001, 2: 600002}
 HUD = ((100101, 2), (600007, 1), (600010, 1))
 CAP = 999_999_999
+DAY = 86400
+# GetFreeNextSearchTime adds these configured intervals to the wire timestamp.
+INTERVAL = {1: 300, 2: 171000}
 
 
 def enable(db):
@@ -14,6 +17,7 @@ def enable(db):
         id INTEGER PRIMARY KEY CHECK(id=1), free INTEGER, day INTEGER,
         score INTEGER, basic INTEGER, epic INTEGER)""")
     db.execute("INSERT OR IGNORE INTO recruitment VALUES(1,0,0,0,0,0)")
+    ensure_timers(db)
     db.executemany("""INSERT INTO guide VALUES(?,?) ON CONFLICT(id)
                       DO UPDATE SET step=max(step,excluded.step)""", HUD)
 
@@ -28,15 +32,29 @@ def state(db, now):
     return free if day == now // 86400 else 0, score, basic, epic
 
 
-def timers():
-    # Instant repeat draws are a local rule.
-    return wire.objects({0: kind, 1: 0} for kind in KEYS)
+def ensure_timers(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS free_draws(
+        kind INTEGER PRIMARY KEY CHECK(kind IN (1,2)), last_used INTEGER NOT NULL)""")
+
+
+def last_used(db, now):
+    return dict(db.execute("SELECT kind,last_used FROM free_draws WHERE last_used>=?",
+                           (now - now % DAY,)))
+
+
+def timers(db, now):
+    used = last_used(db, now)
+    # The stock client adds 171000s for Epic. Align its countdown to the
+    # next UTC midnight while keeping the actual usage time in the save.
+    if 2 in used:
+        used[2] = (used[2] // DAY + 1) * DAY - INTERVAL[2]
+    return wire.objects({0: kind, 1: used.get(kind, 0)} for kind in KEYS)
 
 
 def initial(db, now):
     if enabled(db):
         free, score, basic, epic = state(db, now)
-        yield 4703, {0: free, 1: score, 2: timers(), 3: bool(basic), 4: bool(epic)}
+        yield 4703, {0: free, 1: score, 2: timers(db, now), 3: bool(basic), 4: bool(epic)}
         yield 9675, {0: b"", 1: b"", 2: b""}
         yield 21250, {0: 0, 1: 0, 2: 0, 3: b"", 4: b"", 5: 0}
         yield 12525, {0: 0, 1: 0, 2: 0, 3: 0}
@@ -77,7 +95,9 @@ def apply(db, method, args, now):
     if method == 2001:
         key, count = args[0], args[1]
         if (key not in KEYS.values() or count not in (1, 10, 100) or args.get(2)
-                or args.get(3) or stock(db, key) + count > CAP):
+                # Empty use_item_extra encodes a struct with a zero field count.
+                or args.get(3) not in (None, b"", b"\x00\x00")
+                or stock(db, key) + count > CAP):
             return {0: 1}, []
         batch = {key: count}
         return {0: 0, 1: items(batch)}, [grant(db, batch)]
@@ -98,8 +118,14 @@ def apply(db, method, args, now):
                 return {0: 1}, []
         elif count != 1:
             return {0: 1}, []
-        elif kind == 1:
-            free = min(free + 1, 5)
+        else:
+            used = last_used(db, now)
+            if kind == 2 and 2 in used:
+                return {0: 1}, []
+            if kind == 1:
+                if free >= 5 or (1 in used and now < used[1] + INTERVAL[1]):
+                    return {0: 1}, []
+                free += 1
         score = min(CAP, score + (8 if kind == 1 else 30) * count)
 
     # A single draw animation dereferences slots 1, 2 and 3. Ten draws use
@@ -139,9 +165,11 @@ def apply(db, method, args, now):
             raise RuntimeError("local roster and draw disagree")
         events.extend(changes)
     events.append(grant(db, inventory))
+    if kind in KEYS and cost == 1:
+        db.execute("INSERT OR REPLACE INTO free_draws VALUES(?,?)", (kind, now))
     db.execute("""UPDATE recruitment SET free=?,day=?,score=?,basic=?,epic=? WHERE id=1""",
                (free, now // 86400, score, basic + (count if kind == 1 else 0),
                 epic + (count if kind == 2 else 0)))
     ordered = wire.objects({0: pos, 1: items(dict(group))}
                            for pos, group in enumerate(groups, 1))
-    return {0: 0, 1: b"", 2: timers(), 3: items(rewards), 4: ordered, 5: free}, events
+    return {0: 0, 1: b"", 2: timers(db, now), 3: items(rewards), 4: ordered, 5: free}, events

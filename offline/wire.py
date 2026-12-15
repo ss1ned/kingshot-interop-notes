@@ -180,7 +180,7 @@ def request(payload):
     method = header[0]
     fields = {}
     from . import mapwire, community, entry
-    if method in entry.READ:
+    if method in entry.READ or method in entry.WRITE:
         fields, rest = entry.decode(method, rest)
     elif method in community.FORMATS:
         fields, rest = community.decode(method, rest)

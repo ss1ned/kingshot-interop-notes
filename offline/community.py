@@ -3,7 +3,7 @@ from . import wire
 
 # Each entry specifies required tags, optional tags and string tags.
 FORMATS = {
-    1003: ((0,), (1,), (0,)), 1004: ((0,), (), (0,)), 1005: ((0,), (), ()),
+    1003: ((0,), (1,), (0,)), 1004: ((0,), (), (0,)), 1005: ((), (0,), ()),
     1021: ((0,), (), ()), 1022: ((0,1), (), (0,)), 1031: ((0,), (), ()),
     5101: ((0,), (1,2,3,4,5), (0,3)), 5102: ((0,), (), (0,)),
     5103: ((0,), (), (0,)), 5104: ((0,), (1,2,3), (0,)),
@@ -33,10 +33,19 @@ def decode(method, data):
     return args, tail
 
 
+DEFAULT_IMAGE = 1001
+FIGURES = frozenset(range(1001, 1006)) | frozenset(range(1009, 1053))
+
+
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS identity_state(
         id INTEGER PRIMARY KEY CHECK(id=1), image INTEGER, show_origin INTEGER)""")
-    db.execute("INSERT OR IGNORE INTO identity_state VALUES(1,1,0)")
+    db.execute("INSERT OR IGNORE INTO identity_state VALUES(1,?,0)", (DEFAULT_IMAGE,))
+    # Translate only legacy local indices. Never overwrite a selected build 205 ID.
+    old, = db.execute("SELECT image FROM identity_state WHERE id=1").fetchone()
+    if 1 <= old <= 100:
+        image = old + 1000 if old + 1000 in FIGURES else DEFAULT_IMAGE
+        db.execute("UPDATE identity_state SET image=? WHERE id=1", (image,))
     db.execute("""CREATE TABLE IF NOT EXISTS guild(
         id INTEGER PRIMARY KEY CHECK(id=1), name TEXT, tag TEXT, created INTEGER,
         flag INTEGER, background INTEGER, language INTEGER, open INTEGER,
@@ -118,8 +127,8 @@ def apply(db, method, args, now, profile):
     if method in (1003, 1005, 1031):
         if method == 1003:
             db.execute("UPDATE guest SET nickname=?", (value,))
-        elif method == 1005 and 1 <= value <= 100:
-            db.execute("UPDATE identity_state SET image=?", (value,))
+        elif method == 1005 and (value is None or value in FIGURES):
+            db.execute("UPDATE identity_state SET image=?", (value or DEFAULT_IMAGE,))
         elif method == 1031 and value in (0, 1):
             db.execute("UPDATE identity_state SET show_origin=?", (value,))
         else:
@@ -132,8 +141,8 @@ def apply(db, method, args, now, profile):
         if method == 1021 and value != 1 or method == 1022 and (value.encode() != base[0] or args[1] != 1):
             return fail
         detail = {0: base[0], 1: base[1], 2: 1, 3: base[4], 4: 1, 6: b"", 7: base[7],
-                  8: 0, 9: 0, 10: base[14], 11: b"", 12: b"", 13: b"", 14: False,
-                  15: base[17], 16: 0, 17: 0, 18: 0, 19: base[32], 20: base[37],
+                  8: 0, 9: base[9], 10: base[14], 11: b"", 12: b"", 13: b"", 14: False,
+                  15: base[17], 16: 0, 17: 0, 18: 0, 19: base[32],
                   21: 1, 22: base[39], 23: b"", 24: b""}
         if row:
             detail[5] = wire.message({0: 1, 1: row[1].encode(), 2: row[0].encode()})

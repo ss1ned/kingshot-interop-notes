@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from offline import recruitment, wire
@@ -47,7 +48,7 @@ class CityUITests(unittest.TestCase):
     def test_keys_and_replay(self):
         result = self.command(2001, 1, 600002, 10, False)
         self.assertEqual(len(result), 2)
-        self.assertEqual(result, self.command(2001, 1, 600002, 10, False))
+        self.assertEqual([result[-1]], self.command(2001, 1, 600002, 10, False))
         self.assertEqual(recruitment.stock(self.db, 600002), 10)
         draw = self.command(4701, 2, 2, 2, 10)
         self.assertEqual(draw, self.command(4701, 2, 2, 2, 10))
@@ -60,9 +61,9 @@ class CityUITests(unittest.TestCase):
         self.assertEqual(len(result), 3)
         self.assertEqual(self.db.execute("SELECT id FROM heroes").fetchall(), [(50004,)])
         self.assertEqual(self.db.execute("SELECT sum(amount) FROM inventory").fetchone(), (2,))
-        self.assertEqual(len(self.command(4701, 2, 2, 1, 1)), 2)
-        self.assertEqual(self.db.execute("SELECT sum(amount) FROM inventory").fetchone(), (5,))
-        self.assertEqual(self.db.execute("SELECT score,epic FROM recruitment").fetchone(), (60,2))
+        self.assertEqual(self.command(4701, 2, 2, 1, 1), [wire.frame({1:2}, {0:1})[2:]])
+        self.assertEqual(self.db.execute("SELECT sum(amount) FROM inventory").fetchone(), (2,))
+        self.assertEqual(self.db.execute("SELECT score,epic FROM recruitment").fetchone(), (30,1))
 
     def test_invalid_commands_do_not_modify_save(self):
         cases = [(2001, 600002, 0), (2001, 600001, 999999), (2001, 600002, 10, True),
@@ -78,3 +79,70 @@ class CityUITests(unittest.TestCase):
         self.assertEqual(self.command(4701, 1, 1, 2, 1), [wire.frame({1:1},{0:1})[2:]])
         self.assertEqual(recruitment.stock(self.db, 600001), 1)
         self.assertEqual(self.db.execute("SELECT count(*) FROM heroes").fetchone(), (0,))
+
+    def test_exact_buy_and_duplicate(self):
+        with self.db:
+            self.db.execute("INSERT INTO inventory VALUES(600002,5)")
+        self.assertEqual(wire.message({}), b"\x00\x00")
+        args = (2001, 259, 600002, 1, 0, b"\x00\x00")
+        first = self.command(*args)
+        self.assertEqual([first[-1]], self.command(*args))
+        self.assertEqual(len(first), 2)
+        self.assertEqual(recruitment.stock(self.db,600002), 6)
+        for i, extra in enumerate([b"\0", b"\x00\x00\x00", wire.message({0:1})], 1):
+            self.assertEqual(self.command(2001, i, 600002, 1, False, extra),
+                             [wire.frame({1:i}, {0:1})[2:]])
+        with open_guest(self.folder) as other:
+            self.assertEqual(recruitment.stock(other.session.db,600002), 6)
+
+    def test_epic_reset_and_paid_draw(self):
+        midnight = 21000 * 86400
+        with patch("offline.world.time.time", return_value=midnight - 1):
+            self.assertEqual(len(self.command(4701, 1, 2, 1, 1)), 3)
+            self.command(2001, 2, 600002, 1, False)
+            self.assertEqual(len(self.command(4701, 3, 2, 2, 1)), 3)
+            self.assertEqual(recruitment.stock(self.db,600002), 0)
+            with open_guest(self.folder) as guest:
+                packet = wire.frame({0:4701,1:4}, {0:2,1:1,2:1})
+                self.assertEqual(guest.session.exchange(packet[2:]), wire.frame({1:4},{0:1}))
+        with patch("offline.world.time.time", return_value=midnight):
+            self.assertEqual(len(self.command(4701, 5, 2, 1, 1)), 2)
+            self.assertEqual(recruitment.last_used(self.db, midnight), {2:midnight})
+            self.assertEqual(self.db.execute("SELECT epic FROM recruitment").fetchone(), (3,))
+
+    def test_basic_limit_and_cooldown(self):
+        start = 21000 * 86400
+        for i in range(5):
+            with patch("offline.world.time.time", return_value=start + i*300):
+                self.assertGreater(len(self.command(4701, 10+i, 1, 1, 1)), 1)
+            with patch("offline.world.time.time", return_value=start + i*300 + 299):
+                self.assertEqual(len(self.command(4701, 20+i, 1, 1, 1)), 1)
+        with patch("offline.world.time.time", return_value=start + 1500):
+            self.assertEqual(self.command(4701, 30, 1, 1, 1), [wire.frame({1:30},{0:1})[2:]])
+        with patch("offline.world.time.time", return_value=start + 86400):
+            self.assertEqual(len(self.command(4701, 31, 1, 1, 1)), 2)
+
+    def test_profile_fallback_and_image_change(self):
+        with self.db:
+            self.db.execute("UPDATE identity_state SET image=1")
+        with open_guest(self.folder) as guest:
+            self.assertEqual(guest.session.db.execute("SELECT image FROM identity_state").fetchone(), (1001,))
+        self.assertEqual(len(self.command(1005, 30, 1002)), 2)
+        self.assertEqual(self.command(1005, 31, 1007), [wire.frame({1:31},{0:1})[2:]])
+        self.assertEqual(self.db.execute("SELECT image FROM identity_state").fetchone(), (1002,))
+        self.assertEqual(len(self.command(1005, 32)), 2)
+        self.assertEqual(self.db.execute("SELECT image FROM identity_state").fetchone(), (1001,))
+
+    def test_meals_and_queue(self):
+        now = 21000 * 86400
+        with patch("offline.world.time.time", return_value=now):
+            self.assertEqual(self.command(1703, 1, 5), self.command(1703, 1, 5))
+            self.assertEqual(self.db.execute("SELECT meals FROM city_services").fetchone(), (5,))
+            self.assertEqual(self.command(2901, 2, 2, False, 1),
+                             [wire.frame({1:2},{0:0,1:now+900})[2:]])
+            self.assertEqual(len(self.command(2702, 3, 301, False, 2)), 2)
+        with patch("offline.world.time.time", return_value=now+900):
+            self.assertEqual(len(self.command(2702, 4, 301, False, 2)), 1)
+            self.assertEqual(self.command(2901, 5, 2, False, 1), [wire.frame({1:5},{0:1})[2:]])
+            self.assertEqual(self.command(2901, 6, 2, True, 1),
+                             [wire.frame({1:6},{0:0,1:now+900+172800})[2:]])
