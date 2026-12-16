@@ -18,8 +18,22 @@ def enable(db):
         score INTEGER, basic INTEGER, epic INTEGER)""")
     db.execute("INSERT OR IGNORE INTO recruitment VALUES(1,0,0,0,0,0)")
     ensure_timers(db)
+    settle(db)
     db.executemany("""INSERT INTO guide VALUES(?,?) ON CONFLICT(id)
                       DO UPDATE SET step=max(step,excluded.step)""", HUD)
+
+
+def settle(db):
+    """A post-tutorial town has already skipped the normal first arrivals."""
+    if db.execute("SELECT 1 FROM residents LIMIT 1").fetchone():
+        return
+    from . import city, economy, quests
+    for sid, home in enumerate(city.BEDS, 1):
+        db.execute("""INSERT INTO residents(sid,home)
+                      SELECT ?,bid FROM furniture WHERE bid=? AND config=101 AND level>0""",
+                   (sid, home))
+    economy.auto_assign(db)
+    quests.update(db)
 
 
 def enabled(db):

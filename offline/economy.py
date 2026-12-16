@@ -5,10 +5,17 @@ from . import wire, goals
 SITES = {302: (103, 401, 24), 303: (104, 501, 30),
          304: (105, 601, 36), 305: (102, 301, 18)}
 TECH = {1001: 302, 1002: 303, 1003: 304, 1004: 305}
-STATIONS = {bid * 1000 + conf: bid for bid, (_, conf, _) in SITES.items()}
+
+
+def furniture_id(bid, config):
+    # CityHelper divides by a million to resolve the building from a furniture ID.
+    return bid * 1_000_000 + config
+
+
+STATIONS = {furniture_id(bid, conf): bid for bid, (_, conf, _) in SITES.items()}
 LIMIT = 999_999_999
 SECOND = 1
-REQUESTS = {2801, 4101, 4102, 4103}
+REQUESTS = {2801, 2807, 2808, 2818, 4101, 4102, 4103}
 
 
 def initialize(db, now):
@@ -18,6 +25,11 @@ def initialize(db, now):
                    [(item, now) for item, _, _ in SITES.values()])
     db.execute("""CREATE TABLE IF NOT EXISTS jobs(
         sid INTEGER PRIMARY KEY REFERENCES residents(sid), station INTEGER UNIQUE NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS paused_workers(
+        sid INTEGER PRIMARY KEY REFERENCES jobs(sid) ON DELETE CASCADE)""")
+    db.executemany("UPDATE jobs SET station=? WHERE station=?",
+                   [(furniture_id(bid, config), bid * 1000 + config)
+                    for bid, (_, config, _) in SITES.items()])
     db.execute("CREATE TABLE IF NOT EXISTS science(tid INTEGER PRIMARY KEY, level INTEGER NOT NULL)")
     db.execute("""CREATE TABLE IF NOT EXISTS lab(
         slot INTEGER PRIMARY KEY CHECK(slot=1), project INTEGER NOT NULL,
@@ -27,7 +39,8 @@ def initialize(db, now):
 def rates(db):
     levels = dict(db.execute("SELECT bid,level FROM buildings"))
     tools = dict(db.execute("SELECT bid,level FROM furniture WHERE config<>101"))
-    busy = {station for station, in db.execute("SELECT station FROM jobs")}
+    busy = {station for station, in db.execute(
+        "SELECT station FROM jobs WHERE sid NOT IN (SELECT sid FROM paused_workers)")}
     bonus = {TECH[t]: level for t, level in db.execute("SELECT tid,level FROM science")}
     for station, bid in STATIONS.items():
         # The building works alone. A fitted workstation and a worker increase output.
@@ -63,11 +76,14 @@ def return_summary(db, before, now):
 
 
 def production(db):
+    # On the city HUD the last production packet also replaces spendable balances.
+    from . import recruitment
+    unlimited = recruitment.enabled(db)
     stock = dict(db.execute("SELECT resource,count FROM output"))
     rows = []
     for item, _, station, extra in rates(db):
         work = [{0: station, 1: SECOND, 2: 0, 3: extra}] if extra else []
-        rows.append({0: item, 1: stock[item], 2: wire.objects(work)})
+        rows.append({0: item, 1: LIMIT if unlimited else stock[item], 2: wire.objects(work)})
     return {0: wire.objects(rows)}
 
 
@@ -79,11 +95,15 @@ def assign(db, sid, station, action):
     if not db.execute("SELECT 1 FROM residents WHERE sid=?", (sid,)).fetchone():
         return False
     if action == 2:
-        return bool(db.execute("DELETE FROM jobs WHERE sid=? AND station=?", (sid, station)).rowcount)
+        removed = db.execute("DELETE FROM jobs WHERE sid=? AND station=?", (sid, station)).rowcount
+        if removed:
+            db.execute("DELETE FROM paused_workers WHERE sid=?", (sid,))
+        return bool(removed)
     if action != 1 or station not in workplaces(db):
         return False
     if db.execute("SELECT 1 FROM jobs WHERE station=? AND sid<>?", (station, sid)).fetchone():
         return False
+    db.execute("DELETE FROM paused_workers WHERE sid=?", (sid,))
     db.execute("INSERT INTO jobs VALUES(?,?) ON CONFLICT(sid) DO UPDATE SET station=excluded.station",
                (sid, station))
     return True
@@ -132,6 +152,21 @@ def advance(db, now):
 
 
 def apply(db, method, args, now):
+    if method in (2807, 2808):
+        workers = (args[0],) if method == 2807 else args[0]
+        assigned = {sid for sid, in db.execute("SELECT sid FROM jobs")}
+        if not set(workers) <= assigned:
+            return {0: 1}, []
+        if method == 2807:
+            db.execute("DELETE FROM paused_workers WHERE sid=?", workers)
+            return {0: 0, 1: now}, []
+        db.executemany("INSERT OR IGNORE INTO paused_workers VALUES(?)", [(sid,) for sid in workers])
+        return {0: 0}, []
+    if method == 2818:
+        from .community import integer_array
+        failed = [sid for sid, station in args[0].items()
+                  if not assign(db, sid, station, 1)]
+        return {0: 0, 1: integer_array(failed)}, [(1902, production(db))]
     if method == 2801:
         if not assign(db, args[0], args[2], args[3]):
             return {0: 1}, []

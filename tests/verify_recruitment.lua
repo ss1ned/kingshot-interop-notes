@@ -24,6 +24,12 @@ cmd("settings_set_device",{params={"1","local","1","2"}})
 cmd("report_userkey",{})
 cmd("kitchen_eat_finish",{count=1})
 cmd("purchase_queue_time",{qid=2,use_diamond=false,count=1})
+cmd("player_self_record")
+cmd("survivor_send_or_fired",{sid=1,fid_work=302000401,type=1})
+cmd("survivor_work_pause",{sid_list={1},time=1700000000})
+cmd("survivor_work_start",{sid=1})
+cmd("dorm_bed_obtain",{fid_map={[308000101]=true,[309000101]=true}})
+cmd("hunting_tool_obtain",{sid=1})
 cmd("loaddata")
 if arg[3]=="generate" then
     local f=assert(io.open(arg[4],"wb"))
@@ -70,6 +76,12 @@ while pos<=#data do
         elseif key==8 then assert(not next(d.show_skins) and not next(d.sale_type_skins))
         elseif key==9 then assert(d.ver=="")
         elseif key==10 then assert(not d.userkey)
+        elseif key==17 then
+            assert(d.fid_work_end_time[308000101]>=now+300)
+            assert(d.fid_work_end_time[308000101]==d.fid_work_end_time[309000101])
+        elseif key==18 then assert(d.work_endtime>=now+40)
+        elseif key==16 then assert(d.time>=now)
+        elseif key==13 then assert(not next(d.records))
         elseif key==12 then
             queueTime=d.purchased_endtime
             assert(queueTime>=now+900)
@@ -78,7 +90,12 @@ while pos<=#data do
         now=d.servertime
     elseif key=="notify_base_info" then
         logins=logins+1
-        assert(d.uid==1 and d.fid==d.uid and d.image==1001 and d.mood==nil)
+        assert(d.uid==1 and d.fid==d.uid and d.image==1001 and d.mood==nil and d.upload_image==nil)
+    elseif key=="notify_survivor_info" then
+        assert(d.guide_selected and size(d.survivor_list)==2)
+        local person=d.survivor_list[1]
+        assert(person.fid_source==308000101 and not person.fid_ibed and not person.cure_end_time)
+        assert(person.fid_work==(logins==2 and 302000401 or nil))
     elseif key=="notify_queue_info" then
         assert(d.queue_map[1].base.purchased_endtime==-1)
         assert(d.queue_map[2].base.purchased_endtime==(queueTime or 0))
@@ -108,6 +125,9 @@ while pos<=#data do
         end
         if bags==1 then assert(gain==0 and keys==5)
         else assert(gain==32 and keys==6) end
+    elseif key=="notify_produced_resource_init" or key=="notify_produced_resource_update" then
+        assert(size(d.data)==4)
+        for _,row in pairs(d.data) do assert(row.count==999999999) end
     elseif key=="notify_resource_init" then
         balances=balances+1
         assert(#d.data==5)
@@ -115,5 +135,5 @@ while pos<=#data do
     end
 end
 assert(logins==2 and additions==11 and spent==10)
-assert(replies==13 and panels==2 and profiles==2 and heroes==2 and bags==2 and balances==2)
+assert(replies==19 and panels==2 and profiles==2 and heroes==2 and bags==2 and balances==2)
 print("PASS: governor, HUD, timed draw, empty extra, gold keys 5 -> 6, 6 city services, restart")

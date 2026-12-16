@@ -31,17 +31,23 @@ def initialize(db, now):
         sleep REAL, comfort REAL, mood REAL, satiety REAL, health REAL)""")
     db.execute("CREATE TABLE IF NOT EXISTS law(id INTEGER PRIMARY KEY CHECK(id=1), points INTEGER)")
     db.execute("INSERT OR IGNORE INTO law VALUES(1,0)")
+    db.execute("""CREATE TABLE IF NOT EXISTS work_cycles(
+        kind INTEGER, target INTEGER, until_ts INTEGER NOT NULL,
+        PRIMARY KEY(kind,target))""")
 
 
 def fid(bid, config):
     # Local instance keys must be distinct even for beds of the same type.
-    return bid * 1000 + config
+    return economy.furniture_id(bid, config)
 
 
 def resident(sid, home, job=0):
     bed = fid(home, 101)
-    return {0: sid, 1: 2 if job else 1, 2: bed, 3: job, 4: bed, 5: 0,
-            6: sid * 2, 7: sid, 8: 0, 9: False}
+    # The Lua client treats even a zero cure end time as active treatment.
+    fields = {0: sid, 1: 2 if job else 1, 2: bed, 6: sid * 2, 7: sid, 9: False}
+    if job:
+        fields[3] = job
+    return fields
 
 
 def furniture(bid, config, level, occupant=None, output=0):
@@ -124,6 +130,15 @@ def snapshot(db, now, town_level, report=None):
     yield 2750, shelter(db)
 
 
+def work_end(db, method, target, now, duration):
+    # The client can ask again after a reconnect. Preserve a running interval.
+    db.execute("""INSERT INTO work_cycles VALUES(?,?,?)
+                  ON CONFLICT(kind,target) DO UPDATE SET until_ts=excluded.until_ts
+                  WHERE until_ts<=?""", (method, target, now + duration, now))
+    return db.execute("SELECT until_ts FROM work_cycles WHERE kind=? AND target=?",
+                      (method, target)).fetchone()[0]
+
+
 def apply(db, method, args, now):
     """Return response fields and subsequent events within the caller's transaction."""
     a, b = args[0], args.get(1, 0)
@@ -134,6 +149,14 @@ def apply(db, method, args, now):
             return {0: 1}, []
         db.execute("UPDATE city SET heat=?,boost=?", (a, b))
         events.append((2752, {0: a, 1: b}))
+    elif method == 2711:
+        if not a.keys() <= {fid(home, 101) for home in BEDS}:
+            return {0: 1}, []
+        result[1] = wire.objects({0: key, 1: work_end(db, method, key, now, 300)} for key in a)
+    elif method == 2809:
+        if not db.execute("SELECT 1 FROM jobs WHERE sid=?", (a,)).fetchone():
+            return {0: 1}, []
+        result[1] = work_end(db, method, a, now, 40)
     elif method == 2712:
         db.execute("UPDATE city SET flag=?", (a,))
         result[1] = a

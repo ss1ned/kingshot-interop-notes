@@ -74,11 +74,11 @@ class Progress(unittest.TestCase):
         self.time += 10
         self.call(2811, 1)
         self.call(2811, 2)
-        self.call(2801, 1, 302401, 1)
-        self.call(2801, 2, 302401, 1, code=1)
-        self.call(2801, 1, 305301, 1, code=1)
+        self.call(2801, 1, 302000401, 1)
+        self.call(2801, 2, 302000401, 1, code=1)
+        self.call(2801, 1, 305000301, 1, code=1)
         self.time += 10
-        self.call(2801, 1, 302401, 2)
+        self.call(2801, 1, 302000401, 2)
         self.assertEqual(self.one("SELECT count FROM output WHERE resource=103"), 60)
         self.call(2817, 1)
         self.call(2704, 303, 501)

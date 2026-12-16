@@ -154,23 +154,26 @@ def frame(header, body=None):
 
 
 # Required non-negative integer fields in the supported city commands.
-CITY_FIELDS = {2703: 3, 2704: 2, 2707: 2, 2712: 1, 2811: 1, 2817: 1, 8001: 2}
+CITY_FIELDS = {2703: 3, 2704: 2, 2707: 2, 2712: 1, 2807: 1, 2809: 1, 2811: 1, 2817: 1, 8001: 2}
 
 
 CITY_FIELDS.update({1811: 2, 1812: 1, 1813: 1, 1816: 2, 1817: 2,
                     2255: 1, 4401: 1, 4501: 1, 3901: 1, 3902: 1, 4052: 2, 4101: 2, 4102: 1, 4103: 1})
 
 
-def read_ids(data, limit):
-    fields, rest = read_fields(data, {0}, blobs={0})
+def read_ids(data, limit, with_time=False):
+    fields, rest = read_fields(data, {0, 1} if with_time else {0}, blobs={0})
+    if with_time and not 0 <= fields.get(1, -1) <= 0x7fffffff:
+        raise ValueError("missing shift timestamp")
     ids = fields.get(0, b"")
     if not ids or ids[0] not in (4, 8):
         raise ValueError("missing array IDs")
     width = ids[0]
     if (len(ids)-1) % width or not 1 <= (len(ids)-1)//width <= limit:
         raise ValueError("bad array IDs")
-    return {0: tuple(int.from_bytes(ids[i:i+width], "little", signed=True)
-                     for i in range(1, len(ids), width))}, rest
+    fields[0] = tuple(int.from_bytes(ids[i:i+width], "little", signed=True)
+                      for i in range(1, len(ids), width))
+    return fields, rest
 
 
 def request(payload):
@@ -195,6 +198,31 @@ def request(payload):
             raise ValueError("invalid upgrade")
     elif method in (2252, 4405):
         fields, rest = read_ids(rest, 3 if method == 2252 else 6)
+    elif method == 2808:
+        fields, rest = read_ids(rest, 16, with_time=True)
+    elif method in (2711, 2818):
+        fields, rest = read_fields(rest, {0}, blobs={0})
+        batch = fields.get(0, b"")
+        assignments = {}
+        while batch:
+            if len(batch) < 4 or len(assignments) >= 16:
+                raise ValueError("invalid job list")
+            size, = struct.unpack_from("<I", batch)
+            if size > len(batch) - 4:
+                raise ValueError("truncated job")
+            job, tail = read_ints(batch[4:4+size], {0, 1})
+            if tail or len(job) != 2 or job[0] in assignments or not 0 < job[0] <= 2147483647:
+                raise ValueError("invalid map key")
+            # A Lua boolean in an integer(0) field encodes as zero in this client.
+            if method == 2711 and job[1] not in (0, 1):
+                raise ValueError("invalid bed flag")
+            if method == 2818 and not 0 < job[1] <= 2147483647:
+                raise ValueError("invalid workplace")
+            assignments[job[0]] = job[1]
+            batch = batch[4+size:]
+        if not assignments:
+            raise ValueError("empty job list")
+        fields = {0: assignments}
     elif method in (2801, 2251):
         keys = {0, 2, 3} if method == 2801 else {0, 1, 2}
         fields, rest = read_ints(rest, keys)

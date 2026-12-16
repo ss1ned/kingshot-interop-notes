@@ -33,7 +33,7 @@ for n, site in ipairs({{302,401},{305,301}}) do
     add("create_furniture", {bid=site[1],conf_fid=site[2]})
     add("upgrade_furniture", {bid=site[1],conf_fid=site[2],add_lv=1})
     add("guide_come_survivor", {option=n})
-    add("survivor_send_or_fired", {sid=n,fid_work=site[1]*1000+site[2],type=1})
+    add("survivor_send_or_fired", {sid=n,fid_work=site[1]*1000000+site[2],type=1})
 end
 add("produced_resource_need_update")
 add("get_chapter_award", {chapterid=1001}, 1)
@@ -79,13 +79,13 @@ assert(last.notify_all_research.researched[1001]==1 and not next(last.notify_all
 local hero=last.notify_hero_init.data[50000]
 assert(hero.lev==11 and hero.star==2 and hero.skills[500001]==2 and hero.hint)
 local prod=last.notify_produced_resource_init.data
-assert(events.notify_produced_resource_update==3 and prod[103].workstations[1].fid==302401)
-assert(prod[103].workstations[1].output_after_buff==4 and prod[102].workstations[1].fid==305301)
+assert(events.notify_produced_resource_update==3 and prod[103].workstations[1].fid==302000401)
+assert(prod[103].workstations[1].output_after_buff==4 and prod[102].workstations[1].fid==305000301)
 local buildings=last.notify_shelter_info.building_info
 assert(buildings[329] and buildings[321] and buildings[318] and buildings[327])
-assert(buildings[302].base.furniture[302401].sid_list[1]==1)
-assert(buildings[305].base.furniture[305301].sid_list[1]==2)
-assert(last.notify_survivor_info.survivor_list[2].fid_work==305301)
+assert(buildings[302].base.furniture[302000401].sid_list[1]==1)
+assert(buildings[305].base.furniture[305000301].sid_list[1]==2)
+assert(last.notify_survivor_info.survivor_list[2].fid_work==305000301)
 assert(last.notify_chapterquests.cur_chapter==1002 and last.notify_chapterquests.chapter_award[1001])
 assert(last.notify_chapterquests.quests[1340106].progress==2)
 assert(events.notify_backpack_update==10 and last.notify_backpack_init.data[1].count==14)

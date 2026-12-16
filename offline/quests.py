@@ -43,9 +43,9 @@ def update(db):
     workers = {station for station, in db.execute("SELECT station FROM jobs")}
     values = {
         1340001: buildings[301], 1340002: buildings[306], 1340003: buildings[302],
-        1340004: tools.get((302, 401), 0), 1340005: int(302401 in workers),
+        1340004: tools.get((302, 401), 0), 1340005: int(302000401 in workers),
         1340006: buildings[305], 1340007: tools.get((305, 301), 0),
-        1340008: int(305301 in workers), 1340009: buildings[301],
+        1340008: int(305000301 in workers), 1340009: buildings[301],
         1340101: tools[308, 101], 1340102: tools.get((308, 103), 0),
         1340103: buildings[308], 1340104: tools[308, 101],
         1340105: buildings[302], 1340106: buildings[301],

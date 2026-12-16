@@ -40,6 +40,7 @@ def initialize(db, nickname="Offline"):
     community.initialize(db)
     if recruitment.enabled(db):
         recruitment.ensure_timers(db)
+        recruitment.settle(db)
     goals.initialize(db, now)
     db.commit()
 
@@ -60,7 +61,7 @@ def profile(db, now):
     # Entirely synthetic single-player identity. No account or device data.
     return {
         0: nickname.encode("utf-8"), 1: 1, 2: 0, 3: 1, 4: community.power(db), 5: 1, 6: False, 7: image, 8: created,
-        9: 1, 10: b"", 11: 1, 12: b"", 13: 0, 14: town_level, 15: b"", 16: 1,
+        9: 1, 11: 1, 12: b"", 13: 0, 14: town_level, 15: b"", 16: 1,
         17: created, 18: 0, 19: 0, 20: 0, 21: 0, 22: 0, 23: 0, 24: False,
         25: False, 26: 0, 27: 1, 28: 0, 29: b"", 32: wire.message({0: 0, 1: b""}),
         33: 0, 34: 0, 35: 0, 36: 0,  # Omit mood until selected. Zero is not a valid icon or description.
@@ -221,7 +222,11 @@ class LocalSession:
                 if method == 2702:
                     goals.grow(self.db)
                     goals.add(self.db, "upgrade", 1)
+                refresh = method in (2702, 2703, 2704, 2801, 2811, 2817, 2818) and recruitment.enabled(self.db)
+                before = quests.snapshot(self.db) if refresh else None
                 quests.update(self.db)
+                if refresh and (after := quests.snapshot(self.db)) != before:
+                    events.append((3951, after))
             reply = response(session, answer)
             updates = b"".join(notify(*p) for p in events)
             # Quick-buy success refreshes Owned immediately from the local backpack.

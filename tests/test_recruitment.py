@@ -133,6 +133,73 @@ class CityUITests(unittest.TestCase):
         self.assertEqual(len(self.command(1005, 32)), 2)
         self.assertEqual(self.db.execute("SELECT image FROM identity_state").fetchone(), (1001,))
 
+    def test_empty_town_reopens_with_two_idle_workers(self):
+        with self.db:
+            self.db.execute("DELETE FROM residents")
+        with open_guest(self.folder) as guest:
+            self.assertEqual(guest.session.db.execute(
+                "SELECT * FROM residents ORDER BY sid").fetchall(), [(1,308),(2,309)])
+        self.assertEqual(self.db.execute("SELECT * FROM jobs").fetchall(), [])
+
+    def test_batch_assignment_and_restart(self):
+        self.command(2704, 1, 302, 401)
+        batch = wire.objects([{0:1, 1:302000401}, {0:2, 1:302000401}])
+        frames_out = self.command(2818, 2, batch)
+        self.assertEqual(frames_out[0], wire.frame({1:2}, {0:0, 1:bytes([4,2,0,0,0])})[2:])
+        self.assertEqual(wire.read_ints(wire.unpack(frames_out[-1]), {0})[0], {0:3951})
+        with open_guest(self.folder) as guest:
+            self.assertEqual(guest.session.db.execute("SELECT * FROM jobs").fetchall(), [(1,302000401)])
+            self.assertEqual(guest.session.db.execute(
+                "SELECT progress FROM goals WHERE id=1340005").fetchone(), (1,))
+
+    def test_legacy_job_migration_and_bed(self):
+        with self.db:
+            self.db.execute("INSERT INTO jobs VALUES(1,302401)")
+        with open_guest(self.folder) as guest:
+            self.assertEqual(guest.session.db.execute("SELECT * FROM jobs").fetchall(), [(1,302000401)])
+        with patch("offline.world.time.time", return_value=21000*86400):
+            pair = wire.objects([{0:308000101, 1:1}])
+            result = wire.objects([{0:308000101, 1:21000*86400+300}])
+            self.assertEqual(self.command(2711, 1, pair), [wire.frame({1:1},{0:0,1:result})[2:]])
+
+    def test_work_intervals_survive_reconnect(self):
+        with self.db:
+            self.db.execute("INSERT INTO jobs VALUES(1,302000401)")
+        now = 21000 * 86400
+        pair = wire.objects([{0:308000101, 1:0}])
+        with patch("offline.world.time.time", return_value=now):
+            self.assertEqual(self.command(2809, 1, 1), [wire.frame({1:1},{0:0,1:now+40})[2:]])
+            self.assertEqual(self.command(2809, 2, 2), [wire.frame({1:2},{0:1})[2:]])
+            self.command(2711, 3, pair)
+        with open_guest(self.folder) as guest:
+            self.assertEqual(guest.session.db.execute(
+                "SELECT until_ts FROM work_cycles ORDER BY kind").fetchall(), [(now+300,), (now+40,)])
+        with patch("offline.world.time.time", return_value=now+10):
+            self.assertEqual(self.command(2809, 4, 1), [wire.frame({1:4},{0:0,1:now+40})[2:]])
+        with patch("offline.world.time.time", return_value=now+40):
+            self.assertEqual(self.command(2809, 5, 1), [wire.frame({1:5},{0:0,1:now+80})[2:]])
+
+    def test_pause_and_resume_preserve_assignment(self):
+        from offline.economy import workplaces
+        self.command(2704, 1, 302, 401)
+        batch = wire.objects([{0:1, 1:302000401}])
+        self.command(2818, 2, batch)
+        self.assertEqual(workplaces(self.db)[302000401], 2)
+        now = 21000*86400
+        with patch("offline.world.time.time", return_value=now):
+            self.command(2808, 3, bytes([4,1,0,0,0]), now)
+            self.assertEqual(workplaces(self.db)[302000401], 1)
+            self.assertEqual(self.command(2807, 4, 2), [wire.frame({1:4},{0:1})[2:]])
+            self.assertEqual(self.command(2807, 5, 1), [wire.frame({1:5},{0:0,1:now})[2:]])
+            self.assertEqual(workplaces(self.db)[302000401], 2)
+
+    def test_bad_batches_do_not_change_jobs(self):
+        row = wire.objects([{0:1, 1:302000401}])
+        for data in (row[:-1], row+row, b"", wire.objects([{0:1}])):
+            with self.assertRaises(ValueError):
+                self.command(2818, 1, data)
+        self.assertFalse(self.db.execute("SELECT * FROM jobs").fetchall())
+
     def test_meals_and_queue(self):
         now = 21000 * 86400
         with patch("offline.world.time.time", return_value=now):
@@ -140,7 +207,9 @@ class CityUITests(unittest.TestCase):
             self.assertEqual(self.db.execute("SELECT meals FROM city_services").fetchone(), (5,))
             self.assertEqual(self.command(2901, 2, 2, False, 1),
                              [wire.frame({1:2},{0:0,1:now+900})[2:]])
-            self.assertEqual(len(self.command(2702, 3, 301, False, 2)), 2)
+            reply = self.command(2702, 3, 301, False, 2)
+            self.assertEqual([wire.read_ints(wire.unpack(x), {0,1})[0].get(0)
+                              for x in reply], [None, 2751, 3951])
         with patch("offline.world.time.time", return_value=now+900):
             self.assertEqual(len(self.command(2702, 4, 301, False, 2)), 1)
             self.assertEqual(self.command(2901, 5, 2, False, 1), [wire.frame({1:5},{0:1})[2:]])

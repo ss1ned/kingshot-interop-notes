@@ -78,7 +78,7 @@ local function population(changed)
     assert(residents.guide_selected == changed and residents.switch == (changed and 1 or 0))
     if changed then
         local first = residents.survivor_list[1]
-        assert(first.fid_ibed == 308101 and first.img_id == 2 and first.name_id == 1)
+        assert(first.fid_source == 308000101 and first.fid_ibed == nil and first.cure_end_time == nil and first.img_id == 2 and first.name_id == 1)
     else
         assert(not next(residents.survivor_list))
     end
@@ -142,12 +142,12 @@ local function world(level, session)
     assert(buildings[301].base.lv == level)
     for bid=302,309 do assert(buildings[bid].base.lv == 1) end
     assert(not next(buildings[306].foods) and buildings[306].production_food_id == 0)
-    local bed = buildings[308].base.furniture[308101]
+    local bed = buildings[308].base.furniture[308000101]
     assert(bed.base.conf_fid == 101 and bed.base.type == 1)
-    assert(buildings[309].base.furniture[309101].base.lv == 1)
+    assert(buildings[309].base.furniture[309000101].base.lv == 1)
     if changed then
         assert(bed.sid_list[1] == 1)
-        assert(buildings[302].base.furniture[302401].base.lv == 3)
+        assert(buildings[302].base.furniture[302000401].base.lv == 3)
     end
     if session then assert(next_message("RESPONSE", session).code == 0) end
 end
@@ -170,10 +170,10 @@ if city then
     ok(16)
     assert(notice("stove_info").overdrive == 1)
     local bench = ok(17).furniture
-    assert(bench.fid == 302401 and bench.base.type == 24 and bench.base.lv == 1)
+    assert(bench.fid == 302000401 and bench.base.type == 24 and bench.base.lv == 1)
     assert(ok(18).lv == 3)
     ok(19)
-    assert(notice("survivor_add").survivor_list[1].fid_ibed == 308101)
+    assert(notice("survivor_add").survivor_list[1].fid_source == 308000101)
     ok(20)
     ok(22)
     population(true)

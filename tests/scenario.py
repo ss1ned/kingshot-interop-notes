@@ -34,7 +34,7 @@ def commands():
         send(2704, bid, conf)
         send(2703, bid, conf, 1)
         send(2811, sid)
-        send(2801, sid, bid*1000+conf, 1)
+        send(2801, sid, bid*1000000+conf, 1)
     send(1951)
     send(3901, 1001)
     for key in range(1340001, 1340010):
