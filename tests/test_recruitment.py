@@ -200,6 +200,31 @@ class CityUITests(unittest.TestCase):
                 self.command(2818, 1, data)
         self.assertFalse(self.db.execute("SELECT * FROM jobs").fetchall())
 
+    def test_chapter_one_to_two_after_restart(self):
+        from offline import quests
+        # Start from a clean town, with no device save or pre-claimed quests.
+        for i, (method, args) in enumerate([
+            (2702, {0:301}), (2704, {0:302, 1:401}),
+            (2801, {0:2, 2:302000401, 3:1}), (2704, {0:305, 1:301}),
+            (2703, {0:305, 1:301, 2:1}), (2801, {0:1, 2:305000301, 3:1}),
+        ], 1):
+            payload = wire.frame({0:method, 1:i}, args)[2:]
+            messages = list(frames(self.profile.session.exchange(payload)))
+            self.assertEqual(wire.read_ints(wire.unpack(messages[-1]), {0})[0], {0:3951})
+        for i, key in enumerate(quests.GOALS[1001], 10):
+            self.assertEqual(self.command(3902, i, key)[0], wire.frame({1:i}, {0:0})[2:])
+        self.assertEqual(self.command(3901, 20, 1001)[0], wire.frame({1:20}, {0:0})[2:])
+        with open_guest(self.folder) as guest:
+            db = guest.session.db
+            self.assertEqual(quests.current(db), (1002, {1001}))
+            self.assertEqual(db.execute("SELECT * FROM jobs ORDER BY sid").fetchall(),
+                             [(1,305000301), (2,302000401)])
+            self.assertEqual(recruitment.stock(db, 600002), 14)
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+            retry = wire.frame({0:3901, 1:1}, {0:1001})[2:]
+            self.assertEqual(guest.session.exchange(retry), wire.frame({1:1}, {0:1}))
+            self.assertEqual(recruitment.stock(db, 600002), 14)
+
     def test_meals_and_queue(self):
         now = 21000 * 86400
         with patch("offline.world.time.time", return_value=now):
